@@ -14,7 +14,8 @@ Base URL local: `http://localhost:4000/api`. Ngoại trừ health check và đă
 | GET | `/auth/me` | Hồ sơ tài khoản |
 | PUT | `/auth/me` | Cập nhật tên |
 | POST | `/auth/me/avatar` | Tải avatar (multipart `avatar`, tối đa 5 MB) |
-| GET | `/auth/sessions` | Liệt kê phiên chưa thu hồi |
+| GET | `/auth/sessions` | Liệt kê phiên chưa thu hồi, thiết bị, IP và thời hạn |
+| GET | `/auth/security/activity` | 30 sự kiện đăng nhập gần nhất và cảnh báo thiết bị mới |
 | DELETE | `/auth/sessions/:id` | Thu hồi phiên |
 | POST | `/auth/email/otp/request` | Yêu cầu OTP xác thực email |
 | POST | `/auth/email/otp/verify` | Xác minh OTP 6 chữ số |
@@ -23,7 +24,7 @@ Base URL local: `http://localhost:4000/api`. Ngoại trừ health check và đă
 | PUT | `/auth/password` | Đổi mật khẩu |
 | DELETE | `/auth/me` | Xóa tài khoản sau khi xác nhận mật khẩu |
 
-Trong development, OTP được ghi ở log backend nếu chưa cấu hình SMTP; production cần cấu hình `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASSWORD` và `MAIL_FROM`.
+Khi đăng nhập, SafeSpend so sánh User-Agent với tối đa 30 phiên hoạt động gần nhất. Nếu đã có phiên trước đó nhưng User-Agent chưa từng xuất hiện, hệ thống ghi AuditLog và tạo thông báo bảo mật (kèm push nếu thiết bị đã đăng ký). Đây là heuristic theo User-Agent, không phải nhận dạng thiết bị tuyệt đối; IP chỉ được ghi nhận để tham khảo vì có thể thay đổi theo mạng. Người dùng có thể xem lịch sử và thu hồi phiên khác trong trang Cài đặt.\n\nTrong development, OTP được ghi ở log backend nếu chưa cấu hình SMTP; production cần cấu hình `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASSWORD` và `MAIL_FROM`.
 
 ## Financial workspace
 
