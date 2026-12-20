@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
+import { runGoalReminders } from '../src/services/recurring.service.js';
 
 const prisma = new PrismaClient();
 const api = process.env.TEST_API_URL || 'http://localhost:4000/api';
@@ -242,7 +243,7 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   const goal = await request('/goals', {
     token: tokenA,
     method: 'POST',
-    body: { name: 'Emergency fund', targetAmount: 500 }
+    body: { name: 'Emergency fund', targetAmount: 500, deadline: new Date(Date.now() + 7 * 86400000).toISOString() }
   });
   assert.equal(goal.response.status, 201);
   const contribution = await request(`/goals/${goal.data.id}/contributions`, {
@@ -257,6 +258,9 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(Number(goalOverview.data[0].savedAmount), 50);
   assert.equal(Number(goalOverview.data[0].remainingAmount), 450);
   assert.equal(Number(goalOverview.data[0].recentSaved), 50);
+  await runGoalReminders();
+  const goalReminder = await request('/notifications', { token: tokenA });
+  assert.ok(goalReminder.data.some((item) => item.kind === 'goal' && item.title === 'Mục tiêu còn 7 ngày'));
   const foreignGoal = await request(`/goals/${goal.data.id}/contributions`, {
     token: tokenB,
     method: 'POST',
