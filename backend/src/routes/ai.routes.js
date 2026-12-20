@@ -373,16 +373,86 @@ router.get('/agent/fraud-detection', async (req, res, next) => {
       }
     }
     const counts=signals.reduce((a,x)=>(a[x.type]=(a[x.type]||0)+1,a),{});
+    const detected = signals.slice(0, 30);
+    if (detected.length) {
+      await prisma.riskAlert.createMany({
+        data: detected.map((signal) => ({
+          userId: req.userId, fingerprint: signal.id, type: signal.type,
+          severity: signal.severity, title: signal.title, detail: signal.detail,
+          recommendation: signal.recommendation, confidence: signal.confidence,
+          transactions: JSON.parse(JSON.stringify(signal.transactions))
+        })),
+        skipDuplicates: true
+      });
+    }
+    const storedAlerts = detected.length ? await prisma.riskAlert.findMany({
+      where: { userId: req.userId, fingerprint: { in: detected.map((item) => item.id) } },
+      select: { id: true, fingerprint: true, status: true, reviewNote: true, reviewedAt: true }
+    }) : [];
+    const storedByFingerprint = new Map(storedAlerts.map((item) => [item.fingerprint, item]));
+    const responseSignals = detected.map((signal) => {
+      const saved = storedByFingerprint.get(signal.id);
+      return { ...signal, alertId: saved?.id || null, reviewStatus: saved?.status || 'pending',
+        reviewNote: saved?.reviewNote || null, reviewedAt: saved?.reviewedAt || null };
+    });
     res.json({
       generatedAt: now, currency:'VND', periodDays:query.days,
       summary:{transactionsAnalyzed:expenses.length,signalCount:signals.length,
         possibleDuplicates:counts.possible_duplicate||0,unusualAmounts:counts.unusual_amount||0,
         rapidActivity:counts.rapid_activity||0,highRiskCount:signals.filter(x=>x.severity==='high').length},
-      signals:signals.sort((a,b)=>({high:0,medium:1,low:2}[a.severity]-({high:0,medium:1,low:2}[b.severity]))).slice(0,30),
+      signals:responseSignals.sort((a,b)=>({high:0,medium:1,low:2}[a.severity]-({high:0,medium:1,low:2}[b.severity]))),
       dataQuality:{transactionCount:expenses.length,truncated:transactions.length===5000,excludesNonVnd:true,excludesRecurringFromDuplicateChecks:true},
       disclaimer:'Đây là cảnh báo theo quy tắc, không phải kết luận gian lận. Giao dịch lớn hoặc lặp lại có thể hợp lệ. Hãy xác minh với hóa đơn và ngân hàng; hệ thống không tự khóa ví, xóa giao dịch hoặc liên hệ ngân hàng.'
     });
   } catch(error) { next(error); }
+});
+
+
+router.get('/agent/fraud-alerts', async (req, res, next) => {
+  try {
+    const query = z.object({
+      status: z.enum(['pending', 'confirmed', 'false_positive', 'safe', 'all']).default('all'),
+      limit: z.coerce.number().int().min(1).max(100).default(50)
+    }).parse(req.query);
+    const where = { userId: req.userId, ...(query.status === 'all' ? {} : { status: query.status }) };
+    const [alerts, pending, confirmed, falsePositive, safe, total] = await Promise.all([
+      prisma.riskAlert.findMany({ where, orderBy: [{ status: 'asc' }, { createdAt: 'desc' }], take: query.limit }),
+      prisma.riskAlert.count({ where: { userId: req.userId, status: 'pending' } }),
+      prisma.riskAlert.count({ where: { userId: req.userId, status: 'confirmed' } }),
+      prisma.riskAlert.count({ where: { userId: req.userId, status: 'false_positive' } }),
+      prisma.riskAlert.count({ where: { userId: req.userId, status: 'safe' } }),
+      prisma.riskAlert.count({ where: { userId: req.userId } })
+    ]);
+    res.json(serialize({
+      alerts, summary: { total, pending, confirmed, falsePositive, safe },
+      disclaimer: 'Trạng thái do người dùng tự xác minh; hệ thống không tự kết luận gian lận.'
+    }));
+  } catch (error) { next(error); }
+});
+
+router.patch('/agent/fraud-alerts/:id/review', async (req, res, next) => {
+  try {
+    const input = z.object({
+      status: z.enum(['confirmed', 'false_positive', 'safe']),
+      note: z.string().trim().max(500).optional().default('')
+    }).strict().parse(req.body);
+    const alert = await prisma.riskAlert.findFirst({ where: { id: req.params.id, userId: req.userId } });
+    if (!alert) return res.status(404).json({ message: 'Cảnh báo không tồn tại' });
+    const [updated] = await prisma.$transaction([
+      prisma.riskAlert.update({
+        where: { id: alert.id },
+        data: { status: input.status, reviewNote: input.note || null, reviewedAt: new Date() }
+      }),
+      prisma.auditLog.create({
+        data: {
+          actorUserId: req.userId, action: 'risk_alert.reviewed',
+          targetType: 'RiskAlert', targetId: alert.id,
+          metadata: { status: input.status, note: input.note || null }
+        }
+      })
+    ]);
+    res.json(serialize(updated));
+  } catch (error) { next(error); }
 });
 
 router.get('/agent/savings-opportunities', async (req, res, next) => {
