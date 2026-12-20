@@ -199,3 +199,12 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Trả về số đã chi, mức dự phóng, trung bình lịch sử, tỷ lệ sử dụng ngân sách (nếu có), gợi ý hành động và kịch bản tiết kiệm giả định 10% ở từng danh mục.
 - Tổng tiết kiệm tiềm năng là tổng kịch bản giảm 10% trên các danh mục được phân tích; đây không phải cam kết tiết kiệm thực tế. Không tự sửa, xóa giao dịch hoặc thay đổi ngân sách.
 - Chỉ dùng giao dịch VND của tài khoản hiện tại; trả metadata nếu truy vấn chạm giới hạn 5.000 giao dịch. Cần kiểm tra các khoản thiết yếu và dữ liệu đã nhập trước khi làm theo khuyến nghị.
+
+
+### AI đề xuất và áp dụng ngân sách tháng
+- `GET /ai/agent/monthly-budget-plan`: lấy giao dịch VND của ba tháng hoàn chỉnh gần nhất, tính chi tiêu và thu nhập trung bình theo tháng, khoản cần dành cho các mục tiêu tiết kiệm còn hạn và phân bổ ngân sách theo tỷ trọng chi tiêu từng danh mục.
+- Khi có lịch sử thu nhập VND, tổng ngân sách đề xuất không vượt quá thu nhập trung bình trừ khoản dự phòng mục tiêu tiết kiệm. Nếu chưa có thu nhập lịch sử, endpoint chỉ đưa ra đề xuất tham khảo dựa trên chi tiêu cũ và nêu rõ giới hạn dữ liệu.
+- Trả về các danh mục có lịch sử chi tiêu, mức trung bình, ngân sách đang có trong tháng và mức đề xuất. Người dùng có thể chỉnh sửa mức đề xuất trên giao diện.
+- `POST /ai/agent/monthly-budget-plan/apply`: nhận danh sách `budgets` gồm `categoryId` và `amount`; xác thực tất cả danh mục thuộc người dùng và là danh mục chi tiêu trước khi ghi. Cập nhật ngân sách tháng hiện có mới nhất theo danh mục hoặc tạo ngân sách mới trong transaction.
+- Chỉ áp dụng khi người dùng bấm xác nhận trên giao diện. Không tạo giao dịch, không chuyển tiền và không thay đổi số dư ví. Các mức đề xuất không thay thế việc kiểm tra chi phí thiết yếu.
+- Integration assertions bao gồm preview, apply, kiểm tra ngân sách được lưu và từ chối danh mục của tài khoản khác.
