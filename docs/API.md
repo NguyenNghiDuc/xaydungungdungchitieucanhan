@@ -208,3 +208,13 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - `POST /ai/agent/monthly-budget-plan/apply`: nhận danh sách `budgets` gồm `categoryId` và `amount`; xác thực tất cả danh mục thuộc người dùng và là danh mục chi tiêu trước khi ghi. Cập nhật ngân sách tháng hiện có mới nhất theo danh mục hoặc tạo ngân sách mới trong transaction.
 - Chỉ áp dụng khi người dùng bấm xác nhận trên giao diện. Không tạo giao dịch, không chuyển tiền và không thay đổi số dư ví. Các mức đề xuất không thay thế việc kiểm tra chi phí thiết yếu.
 - Integration assertions bao gồm preview, apply, kiểm tra ngân sách được lưu và từ chối danh mục của tài khoản khác.
+
+
+### AI dự báo dòng tiền và nguy cơ thiếu tiền
+- `GET /ai/agent/cashflow-risk`: dự báo số dư theo ngày trong 30 ngày tới.
+- Chỉ cộng số dư ví VND để tránh cộng lẫn các loại tiền. Lịch sử 90 ngày được dùng để ước tính thu/chi nền bình quân ngày; giao dịch đã gắn với recurringId được loại khỏi phần nền để tránh cộng trùng với lịch định kỳ tương lai.
+- Mô phỏng các giao dịch định kỳ sắp đến hạn và các khoản công nợ đang mở/quá hạn có ngày đến hạn trong kỳ; khoản phải thu là dòng tiền vào, khoản phải trả là dòng tiền ra.
+- Trả về số dư thấp nhất và ngày xảy ra, số dư cuối kỳ, ngày dự kiến âm đầu tiên, số ngày dự phòng ước tính, lịch từng ngày, sự kiện thu/chi và khuyến nghị.
+- Trạng thái `critical` khi dự báo số dư âm; `warning` khi số dư thấp nhất dưới mức chi tiêu tương đương 7 ngày; còn lại là `stable`.
+- Đây là ước tính theo dữ liệu đã ghi nhận, không tự tạo giao dịch, không tự chuyển tiền và không thể biết các khoản phát sinh chưa nhập. Các ví không phải VND được loại khỏi phép tính.
+- Integration assertions kiểm tra cấu trúc 30 ngày, trạng thái hợp lệ, tổng số dư và cách ly tài khoản.
