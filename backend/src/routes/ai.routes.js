@@ -359,6 +359,120 @@ router.post('/agent/simulate', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+
+router.get('/agent/weekly-plan', async (req, res, next) => {
+  try {
+    const now = new Date();
+    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const historyStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1));
+    const weekEnd = new Date(today);
+    weekEnd.setUTCDate(weekEnd.getUTCDate() + 7);
+    const [transactions, budgets, goals, debts] = await Promise.all([
+      prisma.transaction.findMany({
+        where: { userId: req.userId, date: { gte: historyStart, lt: weekEnd } },
+        include: { category: { select: { name: true } }, wallet: { select: { currency: true } } },
+        orderBy: { date: 'asc' }, take: 5000
+      }),
+      prisma.budget.findMany({
+        where: { userId: req.userId, startDate: { lte: now }, OR: [{ endDate: null }, { endDate: { gte: now } }] },
+        include: { category: { select: { name: true } } }
+      }),
+      prisma.savingGoal.findMany({
+        where: { userId: req.userId, status: 'active' },
+        select: { id: true, name: true, targetAmount: true, savedAmount: true, deadline: true }
+      }),
+      prisma.debt.findMany({
+        where: { userId: req.userId, type: 'payable', status: { in: ['open', 'overdue'] } },
+        select: { counterparty: true, principal: true, paidAmount: true, dueAt: true }
+      })
+    ]);
+    const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
+    const history = vnd.filter((item) => item.date < today);
+    const monthlyExpense = history.filter((item) => item.type === 'expense')
+      .reduce((sum, item) => sum + Number(item.amount), 0) / 3;
+    const dailyBaseline = monthlyExpense / 30;
+    const goalDailyReserve = goals.reduce((sum, goal) => {
+      if (!goal.deadline || new Date(goal.deadline) <= now) return sum;
+      const remaining = Math.max(0, Number(goal.targetAmount) - Number(goal.savedAmount));
+      const days = Math.max(1, Math.ceil((new Date(goal.deadline) - now) / 86400000));
+      return sum + remaining / days;
+    }, 0);
+    const budgetRemaining = budgets.reduce((sum, budget) => {
+      const spent = history.filter((item) => item.type === 'expense' && item.categoryId === budget.categoryId
+        && item.date >= budget.startDate && (!budget.endDate || item.date <= budget.endDate))
+        .reduce((total, item) => total + Number(item.amount), 0);
+      return sum + Math.max(0, Number(budget.amount) - spent);
+    }, 0);
+    const activeBudgetDaily = budgets.length
+      ? Math.min(...budgets.map((budget) => {
+        const spent = history.filter((item) => item.type === 'expense' && item.categoryId === budget.categoryId
+          && item.date >= budget.startDate && (!budget.endDate || item.date <= budget.endDate))
+          .reduce((total, item) => total + Number(item.amount), 0);
+        const remaining = Math.max(0, Number(budget.amount) - spent);
+        const daysLeft = budget.endDate
+          ? Math.max(1, Math.ceil((new Date(budget.endDate) - today) / 86400000))
+          : 30;
+        return remaining / daysLeft;
+      }))
+      : null;
+    const dailyCap = dailyBaseline > 0
+      ? Math.max(0, Math.min(dailyBaseline, activeBudgetDaily ?? dailyBaseline) - goalDailyReserve)
+      : null;
+    const dailyActual = new Map();
+    const categoryTotals = new Map();
+    for (const item of vnd) {
+      if (item.type !== 'expense') continue;
+      const day = item.date.toISOString().slice(0, 10);
+      if (item.date >= today && item.date < weekEnd) dailyActual.set(day, (dailyActual.get(day) || 0) + Number(item.amount));
+      if (item.date < today) {
+        const name = item.category?.name || 'Khác';
+        categoryTotals.set(name, (categoryTotals.get(name) || 0) + Number(item.amount));
+      }
+    }
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(today);
+      date.setUTCDate(date.getUTCDate() + index);
+      const key = date.toISOString().slice(0, 10);
+      const actual = Math.round(dailyActual.get(key) || 0);
+      return {
+        date: key, label: ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'][date.getUTCDay()],
+        plannedLimit: dailyCap === null ? null : Math.round(dailyCap),
+        actualExpense: actual,
+        remaining: dailyCap === null ? null : Math.round(dailyCap - actual),
+        status: dailyCap === null ? 'insufficient_data' : actual > dailyCap ? 'over' : 'on_track'
+      };
+    });
+    const plannedWeek = dailyCap === null ? null : Math.round(dailyCap * 7);
+    const actualWeek = days.reduce((sum, day) => sum + day.actualExpense, 0);
+    const dueDebt = debts.filter((debt) => debt.dueAt && new Date(debt.dueAt) >= today && new Date(debt.dueAt) < weekEnd)
+      .reduce((sum, debt) => sum + Math.max(0, Number(debt.principal) - Number(debt.paidAmount)), 0);
+    const topCategories = [...categoryTotals.entries()].map(([category, amount]) => ({ category, amount: Math.round(amount) }))
+      .sort((a, b) => b.amount - a.amount).slice(0, 5);
+    res.json({
+      period: { start: today, endExclusive: weekEnd },
+      currency: 'VND',
+      assumptions: { baselineMonths: 3, averageMonthlyExpense: Math.round(monthlyExpense),
+        dailyBaseline: Math.round(dailyBaseline), dailyGoalReserve: Math.round(goalDailyReserve),
+        activeBudgetCount: budgets.length, remainingBudgetTotal: Math.round(budgetRemaining) },
+      plan: { dailySpendingLimit: dailyCap === null ? null : Math.round(dailyCap),
+        weeklySpendingLimit: plannedWeek, weeklySavingsTarget: Math.round(goalDailyReserve * 7),
+        knownDebtDueThisWeek: Math.round(dueDebt) },
+      progress: { actualSpending: Math.round(actualWeek),
+        remainingWeeklyAllowance: plannedWeek === null ? null : Math.round(plannedWeek - actualWeek),
+        daysOverLimit: days.filter((day) => day.status === 'over').length },
+      days, topExpenseCategories: topCategories,
+      recommendations: [
+        ...(dailyCap === null ? ['Hãy ghi nhận thêm giao dịch chi tiêu để tạo hạn mức cá nhân đáng tin cậy.'] : ['Chia hạn mức tuần thành ngân sách mỗi ngày và kiểm tra trước các khoản mua sắm lớn.']),
+        ...(goalDailyReserve > 0 ? ['Ưu tiên dành khoảng ' + Math.round(goalDailyReserve).toLocaleString('vi-VN') + ' VND mỗi ngày cho các mục tiêu tiết kiệm.'] : []),
+        ...(dueDebt > 0 ? ['Dự trù ' + Math.round(dueDebt).toLocaleString('vi-VN') + ' VND cho khoản nợ đến hạn trong tuần.'] : []),
+        ...(topCategories.length ? ['Theo dõi sát danh mục chi nhiều nhất: ' + topCategories[0].category + '.'] : [])
+      ],
+      dataQuality: { transactionCount: vnd.length, truncated: transactions.length === 5000, historyDays: 90 },
+      disclaimer: 'Kế hoạch tham khảo dựa trên trung bình chi tiêu 3 tháng và ngân sách đang hiệu lực. Không bao gồm khoản chưa ghi nhận; khoản tiết kiệm mục tiêu được ước tính theo thời hạn còn lại. Không tự động chuyển tiền hoặc tạo giao dịch.'
+    });
+  } catch (error) { next(error); }
+});
+
 router.post('/classify', async (req, res, next) => {
   try {
     const { text } = z.object({ text: z.string().trim().min(1).max(500) }).strict().parse(req.body);
