@@ -44,7 +44,7 @@ router.get('/financial-health', async (req, res, next) => {
     ];
     const available = components.filter((item) => item.score !== null);
     const weight = available.reduce((sum, item) => sum + item.weight, 0);
-    const score = weight ? Math.round(available.reduce((sum, item) => sum + item.score * item.weight, 0) / weight) : null;
+    const score = available.length >= 2 && weight ? Math.round(available.reduce((sum, item) => sum + item.score * item.weight, 0) / weight) : null;
     const recommendations = [];
     if (savingsRate !== null && savingsRate < 0.2) recommendations.push('Thử đặt mục tiêu tiết kiệm ít nhất 10–20% thu nhập và rà soát các khoản chi không thiết yếu.');
     if (expenseRatio !== null && expenseRatio > 0.8) recommendations.push('Chi tiêu đang chiếm phần lớn thu nhập; hãy kiểm tra các danh mục có mức chi cao nhất.');
