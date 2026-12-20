@@ -210,6 +210,14 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Integration assertions bao gồm preview, apply, kiểm tra ngân sách được lưu và từ chối danh mục của tài khoản khác.
 
 
+### AI tối ưu phân bổ tài chính cá nhân
+- `GET /ai/agent/financial-optimization`: phân tích thu nhập/chi tiêu VND trong ba tháng hoàn chỉnh, số dư ví VND, dư nợ, khoản đến hạn và mục tiêu tiết kiệm đang hoạt động.
+- Đề xuất phân bổ tháng thành chi phí thiết yếu, chi tiêu linh hoạt, trả nợ, quỹ dự phòng (mục tiêu tối đa tương đương ba tháng chi phí thiết yếu) và mục tiêu tiết kiệm. Tên danh mục được đối chiếu bằng từ khóa để ước lượng thiết yếu; người dùng cần kiểm tra phân loại.
+- Nếu thiếu lịch sử thu nhập, kế hoạch chuyển sang chế độ tham khảo dựa trên chi tiêu lịch sử và hiển thị cảnh báo, không khẳng định khả năng chi trả.
+- `POST /ai/agent/financial-optimization/simulate`: mô phỏng 1–12 tháng theo tỷ lệ giảm chi linh hoạt/thiết yếu và khoản trả nợ thêm; chỉ trả kết quả, không thực hiện thanh toán.
+- `POST /ai/agent/financial-optimization/apply`: sau khi người dùng xác nhận, lưu hạn mức ngân sách tháng cho các danh mục chi tiêu hợp lệ thuộc tài khoản. Không tự chuyển tiền, trả nợ hoặc đóng góp mục tiêu.
+- Phân tích chỉ gộp VND; tối đa 5.000 giao dịch. Kết quả là ước tính từ lịch sử, không phải tư vấn chuyên nghiệp hoặc bảo đảm tương lai.
+
 ### AI dự báo dòng tiền và nguy cơ thiếu tiền
 - `GET /ai/agent/cashflow-risk`: dự báo số dư theo ngày trong 30 ngày tới.
 - Chỉ cộng số dư ví VND để tránh cộng lẫn các loại tiền. Lịch sử 90 ngày được dùng để ước tính thu/chi nền bình quân ngày; giao dịch đã gắn với recurringId được loại khỏi phần nền để tránh cộng trùng với lịch định kỳ tương lai.
