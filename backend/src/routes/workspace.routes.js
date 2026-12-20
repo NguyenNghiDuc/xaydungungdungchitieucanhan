@@ -230,14 +230,39 @@ router.get('/recurring/:id/runs', async (req, res, next) => {
 
 router.get('/goals', async (req, res, next) => {
   try {
-    const goals = await prisma.savingGoal.findMany({ where: { userId: req.userId }, include: { contributions: { orderBy: { createdAt: 'desc' }, take: 5 } }, orderBy: { createdAt: 'desc' } });
-    res.json(serialize(goals.map((goal) => ({
-      ...goal,
-      progress: Math.min(100, Number(goal.savedAmount) / Number(goal.targetAmount) * 100),
-      dailyRequired: goal.deadline
-        ? Math.max(0, (Number(goal.targetAmount) - Number(goal.savedAmount)) / Math.max(1, Math.ceil((goal.deadline - new Date()) / 86400000)))
-        : null
-    }))));
+    const now = new Date();
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000);
+    const goals = await prisma.savingGoal.findMany({
+      where: { userId: req.userId },
+      include: { contributions: { where: { createdAt: { gte: thirtyDaysAgo } }, orderBy: { createdAt: 'desc' } } },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json(serialize(goals.map((goal) => {
+      const remainingAmount = Math.max(0, Number(goal.targetAmount) - Number(goal.savedAmount));
+      const daysRemaining = goal.deadline
+        ? Math.max(0, Math.ceil((new Date(goal.deadline).getTime() - now.getTime()) / 86400000))
+        : null;
+      const dailyRequired = daysRemaining !== null && remainingAmount > 0
+        ? remainingAmount / Math.max(1, daysRemaining)
+        : null;
+      const recentSaved = goal.contributions.reduce((sum, item) => sum + Number(item.amount), 0);
+      const recentDailyAverage = recentSaved / 30;
+      const projectedByDeadline = daysRemaining === null ? null
+        : Number(goal.savedAmount) + recentDailyAverage * daysRemaining;
+      return {
+        ...goal,
+        progress: Math.min(100, Number(goal.savedAmount) / Number(goal.targetAmount) * 100),
+        remainingAmount,
+        daysRemaining,
+        dailyRequired,
+        monthlyRequired: dailyRequired === null ? null : dailyRequired * 30,
+        recentSaved,
+        recentDailyAverage,
+        projectedByDeadline,
+        atRisk: goal.status === 'active' && remainingAmount > 0 && daysRemaining !== null
+          && (daysRemaining === 0 || projectedByDeadline < Number(goal.targetAmount))
+      };
+    })));
   } catch (error) { next(error); }
 });
 
