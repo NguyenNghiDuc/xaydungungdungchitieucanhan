@@ -169,3 +169,10 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Chỉ số tiền VND được tổng hợp cùng nhau; ví ngoại tệ vẫn được cung cấp riêng với mã tiền tệ, không cộng lẫn vào tổng VND.
 - Tối đa 5.000 giao dịch được đưa vào phần phân tích theo thời gian; metadata nêu số dòng và giới hạn để AI thông báo khi dữ liệu có thể chưa đầy đủ.
 - AI được hướng dẫn phân biệt số liệu thực tế với ước tính, nêu căn cứ trước khi khuyến nghị và hỏi làm rõ khi thiếu dữ liệu.
+
+
+### AI Agent chủ động và mô phỏng kịch bản
+- `GET /ai/agent/insights`: rà soát ngân sách đang hiệu lực, mức tăng chi theo danh mục so với trung bình 3 tháng trước, các cặp giao dịch chi có thể trùng trong vòng 5 phút, và mục tiêu tiết kiệm có nguy cơ chậm tiến độ. Trả về mức độ, căn cứ số liệu, khuyến nghị, số dư VND và dư nợ phải trả.
+- `POST /ai/agent/simulate`: nhận `incomeChangePercent` (-100 đến 300), `expenseChangePercent` (-90 đến 300), `months` (1 đến 12); mô phỏng dòng tiền và số dư theo trung bình 3 tháng hoàn chỉnh gần nhất.
+- Mô phỏng chỉ sử dụng giao dịch VND và ví VND; không cộng lẫn ngoại tệ. Các khoản chưa ghi nhận, lãi vay và biến động bất thường không nằm trong mô hình.
+- Cảnh báo giao dịch trùng chỉ là gợi ý kiểm tra; không tự xóa/sửa giao dịch. Các cảnh báo dựa trên quy tắc xác định, không phải kết luận chắc chắn từ mô hình học máy.
