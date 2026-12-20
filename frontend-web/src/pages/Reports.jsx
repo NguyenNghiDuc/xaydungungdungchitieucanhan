@@ -10,7 +10,7 @@ export default function Reports() {
   const now = new Date();
   const [range, setRange] = useState({ from: dateInput(new Date(now.getFullYear(), now.getMonth(), 1)), to: dateInput(now) });
   const [report, setReport] = useState(null);
-  const [comparison, setComparison] = useState([]);
+  const [comparison, setComparison] = useState([]);\n  const [anomalies, setAnomalies] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const load = async () => {
@@ -21,7 +21,7 @@ export default function Reports() {
       });
       setReport(data);
       const comparisonResponse = await api.get('/reports/monthly-comparison', { params: { months: 6 } });
-      setComparison(comparisonResponse.data.months || []);
+      setComparison(comparisonResponse.data.months || []);\n      const anomalyResponse = await api.get('/reports/spending-anomalies');\n      setAnomalies(anomalyResponse.data.anomalies || []);
     } catch (failure) { setError(failure.response?.data?.message || 'Không thể tải báo cáo'); }
   };
   useEffect(() => { load(); }, []);
@@ -78,6 +78,22 @@ export default function Reports() {
       </section>
       <div className="mt-5 grid gap-5 lg:grid-cols-2"><section className="card"><h2 className="font-bold">Thu chi theo tháng</h2><div className="mt-4 h-72"><ResponsiveContainer><BarChart data={report.monthly.map((entry) => ({ period: entry.period, ...(entry.type === 'income' ? { income: entry.amount } : { expense: entry.amount }) }))}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="period"/><YAxis/><Tooltip formatter={(value) => money(value)}/><Bar dataKey="income" name="Thu nhập" fill="#10b981"/><Bar dataKey="expense" name="Chi tiêu" fill="#fb7185"/></BarChart></ResponsiveContainer></div></section>
       <section className="card"><h2 className="font-bold">Chi tiêu theo danh mục</h2><div className="mt-4 space-y-3">{report.byCategory.map((category)=><div key={category.categoryId}><div className="flex justify-between text-sm"><span>{category.name}</span><b>{money(category.amount)}</b></div><div className="mt-1 h-2 rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${Math.min(100, category.amount / (report.byCategory[0]?.amount || 1) * 100)}%`, backgroundColor: category.color }}/></div></div>)}{!report.byCategory.length && <p className="py-8 text-center text-sm text-slate-400">Chưa có chi tiêu trong kỳ</p>}</div></section></div>
+
+      <section className="card mt-5">
+        <h2 className="font-bold">Phát hiện chi tiêu bất thường</h2>
+        <p className="mt-1 text-sm text-slate-500">So sánh chi tiêu tháng này với trung bình mỗi tháng trong 3 tháng trước. Chỉ hiển thị mức tăng ít nhất 50% và chi tiêu từ 100.000đ.</p>
+        {anomalies.length ? <div className="mt-4 space-y-3">{anomalies.map((item) => <div key={item.categoryId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-100 bg-amber-50 p-3"><div><p className="font-semibold">{item.name}</p><p className="text-xs text-slate-600">Trung bình trước đây: {money(item.previousMonthlyAverage)}</p></div><div className="text-right"><p className="font-bold text-amber-800">{money(item.spent)}</p><p className="text-xs text-amber-700">Tăng {item.increasePercent}%</p></div></div>)}</div> : <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">Chưa phát hiện danh mục nào tăng chi tiêu bất thường theo ngưỡng hiện tại.</p>}
+      </section>
+      <section className="card mt-5">
+        <h2 className="font-bold">Gợi ý kế hoạch tiết kiệm</h2>
+        <p className="mt-1 text-sm text-slate-500">Gợi ý tham khảo dựa trên chênh lệch thu nhập và chi tiêu trong khoảng thời gian đang chọn.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Số dư thu chi</p><p className="mt-1 font-bold">{money(report.remaining)}</p></div>
+          <div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs text-emerald-700">Có thể dành 20%</p><p className="mt-1 font-bold text-emerald-800">{money(Math.max(0, report.remaining * 0.2))}</p></div>
+          <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Đã tích lũy ở mục tiêu</p><p className="mt-1 font-bold">{money(report.goalSaved)}</p></div>
+        </div>
+        {report.remaining <= 0 && <p className="mt-3 text-sm text-amber-700">Chi tiêu đang bằng hoặc cao hơn thu nhập trong kỳ. Hãy xem lại các khoản không thiết yếu trước khi đặt mục tiêu tiết kiệm.</p>}
+      </section>
       <div className="card mt-5"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">Tóm tắt định kỳ</h2><button disabled={busy} onClick={askAi} className="btn-secondary">Tạo tóm tắt bằng AI</button></div><div className="mt-3 grid gap-3 text-sm sm:grid-cols-3"><p>Giá trị tài sản: <b>{money(report.totalAssets)}</b></p><p>Nợ phải trả: <b>{money(report.totalLiabilities)}</b></p><p>Tỷ lệ tiết kiệm: <b>{report.savingsRate}%</b></p></div></div>
     </>}
   </div>;
