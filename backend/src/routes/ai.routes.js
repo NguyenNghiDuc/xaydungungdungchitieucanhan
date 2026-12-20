@@ -61,45 +61,91 @@ router.delete('/conversations/:id', async (req, res, next) => {
 });
 
 async function buildFinancialContext(userId) {
+  const now = new Date();
+  const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const historyStart = new Date(now.getFullYear(), now.getMonth() - 6, 1);
   const [transactions, budgets, wallets, goals, debts] = await Promise.all([
     prisma.transaction.findMany({
-      where: { userId },
-      include: { category: { select: { name: true } } },
+      where: { userId, date: { gte: historyStart } },
+      include: { category: { select: { name: true } }, wallet: { select: { currency: true } } },
       orderBy: { date: 'desc' },
-      take: 100
+      take: 5000
     }),
     prisma.budget.findMany({ where: { userId }, include: { category: { select: { name: true } } }, take: 50 }),
     prisma.wallet.findMany({ where: { userId }, select: { name: true, type: true, balance: true, currency: true } }),
     prisma.savingGoal.findMany({ where: { userId, status: 'active' }, select: { name: true, targetAmount: true, savedAmount: true, deadline: true } }),
     prisma.debt.findMany({ where: { userId, status: { in: ['open', 'overdue'] } }, select: { type: true, counterparty: true, principal: true, paidAmount: true, dueAt: true } })
   ]);
-  const incomeTotal = transactions.filter((item) => item.type === 'income').reduce((sum, item) => sum + Number(item.amount), 0);
-  const expenseTotal = transactions.filter((item) => item.type === 'expense').reduce((sum, item) => sum + Number(item.amount), 0);
+
+  const vndTransactions = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
+  const incomeTotal = vndTransactions.filter((item) => item.type === 'income').reduce((sum, item) => sum + Number(item.amount), 0);
+  const expenseTotal = vndTransactions.filter((item) => item.type === 'expense').reduce((sum, item) => sum + Number(item.amount), 0);
   const expenseByCategory = new Map();
-  for (const item of transactions.filter((row) => row.type === 'expense')) {
-    const name = item.category?.name || 'Khác';
-    expenseByCategory.set(name, (expenseByCategory.get(name) || 0) + Number(item.amount));
+  const monthly = new Map();
+  for (let offset = 5; offset >= 0; offset -= 1) {
+    const date = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+    monthly.set(date.toISOString().slice(0, 7), { income: 0, expense: 0, transactions: 0 });
   }
+  for (const item of vndTransactions) {
+    const month = item.date.toISOString().slice(0, 7);
+    const record = monthly.get(month);
+    if (record) {
+      record.transactions += 1;
+      if (item.type === 'income') record.income += Number(item.amount);
+      if (item.type === 'expense') record.expense += Number(item.amount);
+    }
+    if (item.type === 'expense') {
+      const name = item.category?.name || 'Khác';
+      expenseByCategory.set(name, (expenseByCategory.get(name) || 0) + Number(item.amount));
+    }
+  }
+  const monthlyTrend = [...monthly.entries()].map(([month, value]) => ({
+    month, income: Math.round(value.income), expense: Math.round(value.expense),
+    net: Math.round(value.income - value.expense), transactionCount: value.transactions
+  }));
+  const completeMonths = monthlyTrend.slice(0, -1);
+  const averageIncome = completeMonths.length ? completeMonths.reduce((sum, item) => sum + item.income, 0) / completeMonths.length : 0;
+  const averageExpense = completeMonths.length ? completeMonths.reduce((sum, item) => sum + item.expense, 0) / completeMonths.length : 0;
+  const currentMonth = monthlyTrend.at(-1);
+  const topCategories = [...expenseByCategory.entries()]
+    .map(([category, amount]) => ({ category, amount: Math.round(amount) }))
+    .sort((a, b) => b.amount - a.amount).slice(0, 8);
+  const currentBudgets = budgets.filter((item) => item.startDate <= now && (!item.endDate || item.endDate >= now));
+  const budgetStatus = currentBudgets.map((budget) => {
+    const spent = vndTransactions.filter((item) => item.type === 'expense'
+      && item.categoryId === budget.categoryId && item.date >= budget.startDate
+      && (!budget.endDate || item.date <= budget.endDate))
+      .reduce((sum, item) => sum + Number(item.amount), 0);
+    const amount = Number(budget.amount);
+    return { category: budget.category.name, budget: amount, spent: Math.round(spent),
+      remaining: Math.round(amount - spent), usedPercent: amount > 0 ? Math.round(spent / amount * 100) : null };
+  });
+  const payableDebt = debts.filter((item) => item.type === 'payable')
+    .reduce((sum, item) => sum + Math.max(0, Number(item.principal) - Number(item.paidAmount)), 0);
+  const goalProgress = goals.map((goal) => ({
+    name: goal.name, target: Number(goal.targetAmount), saved: Number(goal.savedAmount),
+    remaining: Math.max(0, Number(goal.targetAmount) - Number(goal.savedAmount)),
+    progressPercent: Number(goal.targetAmount) > 0 ? Math.round(Number(goal.savedAmount) / Number(goal.targetAmount) * 100) : null,
+    deadline: goal.deadline
+  }));
+
   return serialize({
-    summary: {
-      transactionCount: transactions.length,
-      recordedIncome: incomeTotal,
-      recordedExpense: expenseTotal,
-      recordedNet: incomeTotal - expenseTotal,
-      topExpenseCategories: [...expenseByCategory.entries()].map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount).slice(0, 8),
-      note: 'Tổng hợp trên tối đa 100 giao dịch gần nhất; không đại diện toàn bộ lịch sử nếu tài khoản có nhiều giao dịch hơn.'
+    dataQuality: {
+      currencyScope: 'VND only for transaction analysis; wallet balances retain their original currency.',
+      historyMonths: 6, transactionRows: vndTransactions.length,
+      truncated: transactions.length === 5000,
+      note: 'Tháng hiện tại chưa hoàn chỉnh; so sánh trung bình chỉ dùng tối đa 5 tháng hoàn chỉnh trước đó. Không suy diễn tháng không có giao dịch thành dữ liệu đầy đủ.'
     },
-    transactions: transactions.map((item) => ({
-      amount: item.amount, type: item.type, category: item.category?.name,
-      date: item.date
-    })),
-    budgets: budgets.map((item) => ({
-      category: item.category.name, amount: item.amount,
-      startDate: item.startDate, endDate: item.endDate
-    })),
-    wallets,
-    goals,
-    debts
+    summary: {
+      recordedIncome: Math.round(incomeTotal), recordedExpense: Math.round(expenseTotal),
+      recordedNet: Math.round(incomeTotal - expenseTotal),
+      averageCompleteMonthIncome: Math.round(averageIncome),
+      averageCompleteMonthExpense: Math.round(averageExpense),
+      currentMonth, topExpenseCategories: topCategories,
+      transactionCount: vndTransactions.length
+    },
+    monthlyTrend, budgetStatus, wallets, goals: goalProgress, debts,
+    totalOutstandingPayableDebt: Math.round(payableDebt)
   });
 }
 
