@@ -14,6 +14,9 @@ import workspaceRoutes from './routes/workspace.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import receiptsRoutes from './routes/receipts.routes.js';
 import reportsRoutes from './routes/reports.routes.js';
+import assetsRoutes from './routes/assets.routes.js';
+import groupsRoutes from './routes/groups.routes.js';
+import calendarRoutes from './routes/calendar.routes.js';
 
 const app = express();
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
@@ -43,6 +46,9 @@ app.use('/api/admin', authRequired, adminRequired, adminRoutes);
 app.use('/api', authRequired, financeRoutes);
 app.use('/api', authRequired, workspaceRoutes);
 app.use('/api', authRequired, receiptsRoutes);
+app.use('/api', authRequired, assetsRoutes);
+app.use('/api', authRequired, groupsRoutes);
+app.use('/api', authRequired, calendarRoutes);
 app.use('/api/reports', authRequired, reportsRoutes);
 app.use('/api/ai', authRequired, rateLimit({ windowMs: 60 * 1000, limit: 20 }), aiRoutes);
 
