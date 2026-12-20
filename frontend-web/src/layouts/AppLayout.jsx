@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, WalletCards, ArrowLeftRight, PiggyBank, Bot, LogOut, User, Tags, Goal, HandCoins, Bell, FileChartColumn, Settings as SettingsIcon, Shield } from 'lucide-react';
+import { LayoutDashboard, WalletCards, ArrowLeftRight, PiggyBank, Bot, LogOut, User, Tags, Goal, HandCoins, Bell, FileChartColumn, Settings as SettingsIcon, Shield, CalendarDays, Users, Repeat, Landmark } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
 const links = [
@@ -10,6 +10,10 @@ const links = [
   ['/budgets', PiggyBank, 'Ngân sách'],
   ['/goals', Goal, 'Mục tiêu'],
   ['/debts', HandCoins, 'Khoản nợ'],
+  ['/recurring', Repeat, 'Định kỳ'],
+  ['/groups', Users, 'Chi tiêu nhóm'],
+  ['/calendar', CalendarDays, 'Lịch chi tiêu'],
+  ['/assets', Landmark, 'Tài sản ròng'],
   ['/reports', FileChartColumn, 'Báo cáo'],
   ['/notifications', Bell, 'Thông báo'],
   ['/ai', Bot, 'Trợ lý AI'],
