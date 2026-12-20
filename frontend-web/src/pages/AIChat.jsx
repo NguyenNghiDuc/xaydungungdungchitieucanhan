@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, Send, Upload, TrendingUp, Plus, MessageSquare, Trash2, Sparkles, RefreshCw } from 'lucide-react';
+import { Bot, Send, Upload, TrendingUp, Plus, MessageSquare, Trash2, Sparkles, RefreshCw, ShieldCheck, CheckCircle2, CircleX } from 'lucide-react';
 import { api } from '../services/api';
 
 const money = (value) => new Intl.NumberFormat('vi-VN').format(Number(value || 0)) + ' ₫';
@@ -43,6 +43,12 @@ export default function AIChat() {
   const [cashflowRisk, setCashflowRisk] = useState(null);
   const [cashflowRiskError, setCashflowRiskError] = useState('');
   const [cashflowRiskLoading, setCashflowRiskLoading] = useState(false);
+  const [riskAlerts, setRiskAlerts] = useState([]);
+  const [riskAlertSummary, setRiskAlertSummary] = useState({ total: 0, pending: 0, confirmed: 0, falsePositive: 0, safe: 0 });
+  const [riskAlertFilter, setRiskAlertFilter] = useState('all');
+  const [riskAlertError, setRiskAlertError] = useState('');
+  const [riskAlertLoading, setRiskAlertLoading] = useState(false);
+  const [reviewingRiskAlert, setReviewingRiskAlert] = useState('');
   const [fraudAnalysis, setFraudAnalysis] = useState(null);
   const [fraudError, setFraudError] = useState('');
   const [fraudLoading, setFraudLoading] = useState(false);
@@ -77,6 +83,7 @@ export default function AIChat() {
     api.get('/ai/agent/cashflow-risk').then(({ data }) => setCashflowRisk(data)).catch((error) => setCashflowRiskError(error.response?.data?.message || 'Không thể dự báo dòng tiền'));
     api.get('/ai/agent/financial-optimization').then(({ data }) => setOptimization(data)).catch((error) => setOptimizationError(error.response?.data?.message || 'Không thể tối ưu phân bổ tài chính'));
     api.get('/ai/agent/fraud-detection').then(({ data }) => setFraudAnalysis(data)).catch((error) => setFraudError(error.response?.data?.message || 'Không thể kiểm tra giao dịch đáng ngờ'));
+    api.get('/ai/agent/fraud-alerts').then(({ data }) => { setRiskAlerts(data.alerts || []); setRiskAlertSummary(data.summary || {}); }).catch((error) => setRiskAlertError(error.response?.data?.message || 'Không thể tải trung tâm cảnh báo'));
   }, [loadConversations]);
 
   useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [messages]);
@@ -176,6 +183,26 @@ export default function AIChat() {
     try { const { data } = await api.post('/ai/agent/monthly-budget-plan/apply', { budgets }); await refreshMonthlyBudgetPlan(); setMonthlyBudgetResult('Đã áp dụng ' + data.applied + ' ngân sách cho tháng này.'); }
     catch (error) { setMonthlyBudgetError(error.response?.data?.message || 'Không thể áp dụng ngân sách.'); }
     finally { setMonthlyBudgetApplying(false); }
+  };
+
+  const loadRiskAlerts = async (status = riskAlertFilter) => {
+    setRiskAlertLoading(true); setRiskAlertError('');
+    try {
+      const { data } = await api.get('/ai/agent/fraud-alerts', { params: { status, limit: 100 } });
+      setRiskAlerts(data.alerts || []); setRiskAlertSummary(data.summary || {});
+    } catch (error) { setRiskAlertError(error.response?.data?.message || 'Không thể tải trung tâm cảnh báo'); }
+    finally { setRiskAlertLoading(false); }
+  };
+
+  const reviewRiskAlert = async (id, status) => {
+    setReviewingRiskAlert(id); setRiskAlertError('');
+    try {
+      await api.patch('/ai/agent/fraud-alerts/' + id + '/review', { status });
+      await loadRiskAlerts();
+      const { data } = await api.get('/ai/agent/fraud-detection');
+      setFraudAnalysis(data);
+    } catch (error) { setRiskAlertError(error.response?.data?.message || 'Không thể cập nhật trạng thái cảnh báo'); }
+    finally { setReviewingRiskAlert(''); }
   };
 
   const refreshFraudAnalysis = async () => {
@@ -398,6 +425,37 @@ export default function AIChat() {
             <p className="text-[10px] leading-4 text-slate-400">{fraudAnalysis.disclaimer}</p>
             {fraudAnalysis.dataQuality.truncated && <p className="text-[10px] text-amber-600">Đã chạm giới hạn 5.000 giao dịch.</p>}
           </div> : !fraudError && <p className="mt-3 text-xs text-slate-400">Đang kiểm tra giao dịch…</p>}
+        </div>
+        <div className="card">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-bold"><ShieldCheck size={18}/>Trung tâm xử lý cảnh báo</h2>
+            <button type="button" onClick={() => loadRiskAlerts()} disabled={riskAlertLoading} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" title="Làm mới"><RefreshCw size={16}/></button>
+          </div>
+          <p className="mt-1 text-xs text-slate-500">Tự xác minh cảnh báo, đánh dấu rủi ro đã xác nhận, cảnh báo nhầm hoặc giao dịch hợp lệ. Lịch sử xử lý được lưu theo tài khoản.</p>
+          <div className="mt-3 grid grid-cols-4 gap-2">
+            <div className="rounded-lg bg-slate-50 p-2"><p className="text-[10px] text-slate-500">Chờ xử lý</p><strong>{riskAlertSummary.pending || 0}</strong></div>
+            <div className="rounded-lg bg-red-50 p-2"><p className="text-[10px] text-red-700">Đã xác nhận</p><strong className="text-red-700">{riskAlertSummary.confirmed || 0}</strong></div>
+            <div className="rounded-lg bg-amber-50 p-2"><p className="text-[10px] text-amber-700">Báo nhầm</p><strong className="text-amber-700">{riskAlertSummary.falsePositive || 0}</strong></div>
+            <div className="rounded-lg bg-emerald-50 p-2"><p className="text-[10px] text-emerald-700">An toàn</p><strong className="text-emerald-700">{riskAlertSummary.safe || 0}</strong></div>
+          </div>
+          <select value={riskAlertFilter} onChange={(event) => { setRiskAlertFilter(event.target.value); loadRiskAlerts(event.target.value); }} className="input mt-3 w-full">
+            <option value="all">Tất cả cảnh báo</option><option value="pending">Chờ xử lý</option><option value="confirmed">Đã xác nhận rủi ro</option><option value="false_positive">Cảnh báo nhầm</option><option value="safe">Đã xác nhận an toàn</option>
+          </select>
+          {riskAlertError && <p className="mt-2 text-xs text-red-600">{riskAlertError}</p>}
+          {riskAlertLoading ? <p className="mt-3 text-xs text-slate-400">Đang tải cảnh báo…</p> : riskAlerts.length ? <div className="mt-3 space-y-2">
+            {riskAlerts.map((alert) => <div key={alert.id} className="rounded-xl border border-slate-100 p-3">
+              <div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold">{alert.title}</p><span className="text-[10px] text-slate-500">{alert.status === 'pending' ? 'Chờ xử lý' : alert.status === 'confirmed' ? 'Đã xác nhận rủi ro' : alert.status === 'false_positive' ? 'Cảnh báo nhầm' : 'Đã xác nhận an toàn'}</span></div>
+              <p className="mt-1 text-xs text-slate-500">{alert.detail}</p>
+              <p className="mt-2 text-[10px] text-slate-400">Phát hiện: {new Date(alert.createdAt).toLocaleString('vi-VN')}</p>
+              {alert.reviewNote && <p className="mt-1 text-[11px] text-slate-500">Ghi chú: {alert.reviewNote}</p>}
+              {alert.status === 'pending' && <div className="mt-3 grid grid-cols-3 gap-2">
+                <button type="button" disabled={reviewingRiskAlert === alert.id} onClick={() => reviewRiskAlert(alert.id, 'confirmed')} className="rounded-lg bg-red-50 px-2 py-2 text-[10px] font-semibold text-red-700 disabled:opacity-50"><ShieldCheck size={13} className="mx-auto mb-1"/>Xác nhận rủi ro</button>
+                <button type="button" disabled={reviewingRiskAlert === alert.id} onClick={() => reviewRiskAlert(alert.id, 'false_positive')} className="rounded-lg bg-amber-50 px-2 py-2 text-[10px] font-semibold text-amber-700 disabled:opacity-50"><CircleX size={13} className="mx-auto mb-1"/>Báo nhầm</button>
+                <button type="button" disabled={reviewingRiskAlert === alert.id} onClick={() => reviewRiskAlert(alert.id, 'safe')} className="rounded-lg bg-emerald-50 px-2 py-2 text-[10px] font-semibold text-emerald-700 disabled:opacity-50"><CheckCircle2 size={13} className="mx-auto mb-1"/>Giao dịch an toàn</button>
+              </div>}
+            </div>)}
+          </div> : <p className="mt-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Không có cảnh báo trong bộ lọc này. Hãy chạy kiểm tra giao dịch để cập nhật các tín hiệu mới.</p>}
+          <p className="mt-3 text-[10px] text-slate-400">Trạng thái do bạn xác minh; SafeSpend không tự kết luận gian lận hoặc khóa giao dịch.</p>
         </div>
         <div className="card">
           <div className="flex items-center justify-between gap-2">
