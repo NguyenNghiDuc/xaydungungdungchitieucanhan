@@ -161,3 +161,11 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Ngữ cảnh AI gồm giao dịch gần đây, tổng hợp thu/chi, danh mục chi tiêu, ví, ngân sách, mục tiêu tiết kiệm và khoản nợ. Giao dịch gửi vào ngữ cảnh được giới hạn ở 100 bản ghi mới nhất; tổng hợp này không nhất thiết đại diện toàn bộ lịch sử dài.
 - Nội dung ghi chú giao dịch không được đưa vào ngữ cảnh AI. AI chỉ đưa khuyến nghị, không tự thực hiện chuyển tiền hoặc sửa dữ liệu.
 - Giao diện hỗ trợ lịch sử hội thoại, tạo/xóa cuộc trò chuyện, câu hỏi gợi ý và hiển thị trạng thái model. Ollama phải được cấu hình và chạy trên backend host.
+
+
+### Ngữ cảnh phân tích nâng cao của SafeSpend AI
+- Trợ lý tổng hợp tối đa 6 tháng giao dịch VND gần nhất, gồm xu hướng thu/chi từng tháng, số dư ròng, nhóm chi tiêu lớn, tình trạng ngân sách, ví, mục tiêu tiết kiệm và dư nợ phải trả.
+- Tháng hiện tại được tách riêng; mức trung bình dùng các tháng hoàn chỉnh trước đó, tránh so sánh trực tiếp một tháng chưa kết thúc với tháng đầy đủ.
+- Chỉ số tiền VND được tổng hợp cùng nhau; ví ngoại tệ vẫn được cung cấp riêng với mã tiền tệ, không cộng lẫn vào tổng VND.
+- Tối đa 5.000 giao dịch được đưa vào phần phân tích theo thời gian; metadata nêu số dòng và giới hạn để AI thông báo khi dữ liệu có thể chưa đầy đủ.
+- AI được hướng dẫn phân biệt số liệu thực tế với ước tính, nêu căn cứ trước khi khuyến nghị và hỏi làm rõ khi thiếu dữ liệu.
