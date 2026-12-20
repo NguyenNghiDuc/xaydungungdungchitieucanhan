@@ -49,6 +49,7 @@ class AppProvider extends ChangeNotifier {
     user = Map<String, dynamic>.from(data['user']);
     await _storage.write(key: 'token', value: token);
     await _storage.write(key: 'refreshToken', value: refreshToken);
+    await PushNotificationService.instance.initialize(api);
     notifyListeners();
   }
 
