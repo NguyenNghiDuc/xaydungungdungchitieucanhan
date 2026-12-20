@@ -35,6 +35,11 @@ export default function AIChat() {
   const [savingsAnalysis, setSavingsAnalysis] = useState(null);
   const [savingsAnalysisError, setSavingsAnalysisError] = useState('');
   const [savingsAnalysisLoading, setSavingsAnalysisLoading] = useState(false);
+  const [monthlyBudgetPlan, setMonthlyBudgetPlan] = useState(null);
+  const [monthlyBudgetError, setMonthlyBudgetError] = useState('');
+  const [monthlyBudgetLoading, setMonthlyBudgetLoading] = useState(false);
+  const [monthlyBudgetApplying, setMonthlyBudgetApplying] = useState(false);
+  const [monthlyBudgetResult, setMonthlyBudgetResult] = useState('');
   const end = useRef(null);
 
   const loadConversations = useCallback(async () => {
@@ -51,6 +56,7 @@ export default function AIChat() {
     api.get('/ai/agent/insights').then(({ data }) => setAgentInsights(data)).catch((error) => setAgentError(error.response?.data?.message || 'Không thể tải cảnh báo AI'));
     api.get('/ai/agent/weekly-plan').then(({ data }) => setWeeklyPlan(data)).catch((error) => setWeeklyPlanError(error.response?.data?.message || 'Không thể tạo kế hoạch tuần'));
     api.get('/ai/agent/savings-opportunities').then(({ data }) => setSavingsAnalysis(data)).catch((error) => setSavingsAnalysisError(error.response?.data?.message || 'Không thể phân tích cơ hội tiết kiệm'));
+    api.get('/ai/agent/monthly-budget-plan').then(({ data }) => setMonthlyBudgetPlan(data)).catch((error) => setMonthlyBudgetError(error.response?.data?.message || 'Không thể lập ngân sách tháng'));
   }, [loadConversations]);
 
   useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [messages]);
@@ -117,6 +123,32 @@ export default function AIChat() {
     } catch (error) {
       setSavingsAnalysisError(error.response?.data?.message || 'Không thể cập nhật phân tích tiết kiệm.');
     } finally { setSavingsAnalysisLoading(false); }
+  };
+
+  const refreshMonthlyBudgetPlan = async () => {
+    setMonthlyBudgetLoading(true); setMonthlyBudgetError(''); setMonthlyBudgetResult('');
+    try { const { data } = await api.get('/ai/agent/monthly-budget-plan'); setMonthlyBudgetPlan(data); }
+    catch (error) { setMonthlyBudgetError(error.response?.data?.message || 'Không thể cập nhật ngân sách đề xuất.'); }
+    finally { setMonthlyBudgetLoading(false); }
+  };
+
+  const updateSuggestedBudget = (categoryId, value) => {
+    const amount = Number(value);
+    setMonthlyBudgetPlan((current) => current ? ({ ...current,
+      suggestions: current.suggestions.map((item) => item.categoryId === categoryId ? { ...item, recommendedAmount: Number.isFinite(amount) ? amount : 0 } : item),
+      summary: { ...current.summary, recommendedTotal: current.suggestions.reduce((sum, item) => sum + (item.categoryId === categoryId ? (Number.isFinite(amount) ? amount : 0) : item.recommendedAmount), 0) }
+    }) : current);
+    setMonthlyBudgetResult('');
+  };
+
+  const applyMonthlyBudgetPlan = async () => {
+    if (!monthlyBudgetPlan || monthlyBudgetApplying) return;
+    const budgets = monthlyBudgetPlan.suggestions.filter((item) => Number(item.recommendedAmount) > 0).map((item) => ({ categoryId: item.categoryId, amount: Number(item.recommendedAmount) }));
+    if (!budgets.length) { setMonthlyBudgetError('Cần ít nhất một ngân sách lớn hơn 0.'); return; }
+    setMonthlyBudgetApplying(true); setMonthlyBudgetError(''); setMonthlyBudgetResult('');
+    try { const { data } = await api.post('/ai/agent/monthly-budget-plan/apply', { budgets }); setMonthlyBudgetResult('Đã áp dụng ' + data.applied + ' ngân sách cho tháng này.'); await refreshMonthlyBudgetPlan(); }
+    catch (error) { setMonthlyBudgetError(error.response?.data?.message || 'Không thể áp dụng ngân sách.'); }
+    finally { setMonthlyBudgetApplying(false); }
   };
 
   const simulateScenario = async () => {
@@ -224,6 +256,30 @@ export default function AIChat() {
             <p className="text-[10px] leading-4 text-slate-400">{savingsAnalysis.disclaimer}</p>
             {savingsAnalysis.dataQuality.truncated && <p className="text-[10px] text-amber-600">Dữ liệu đã chạm giới hạn truy vấn.</p>}
           </div> : <p className="mt-3 text-xs text-slate-400">Đang phân tích chi tiêu…</p>}
+        </div>
+        <div className="card">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-bold"><TrendingUp size={18}/>Ngân sách tháng do AI đề xuất</h2>
+            <button type="button" onClick={refreshMonthlyBudgetPlan} disabled={monthlyBudgetLoading} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" title="Tạo lại đề xuất"><RefreshCw size={16}/></button>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">AI phân bổ theo chi tiêu 3 tháng hoàn chỉnh, thu nhập và khoản dành cho mục tiêu tiết kiệm. M có thể chỉnh từng mức trước khi xác nhận.</p>
+          {monthlyBudgetError && <p className="mt-3 text-xs text-red-600">{monthlyBudgetError}</p>}
+          {monthlyBudgetResult && <p className="mt-3 rounded-lg bg-emerald-50 p-2 text-xs text-emerald-700">{monthlyBudgetResult}</p>}
+          {monthlyBudgetPlan ? <div className="mt-3 space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl bg-slate-50 p-3"><p className="text-[11px] text-slate-500">Thu nhập TB/tháng</p><p className="mt-1 font-bold">{money(monthlyBudgetPlan.summary.averageMonthlyIncome)}</p></div>
+              <div className="rounded-xl bg-emerald-50 p-3"><p className="text-[11px] text-slate-500">Tổng ngân sách đề xuất</p><p className="mt-1 font-bold text-emerald-700">{money(monthlyBudgetPlan.summary.recommendedTotal)}</p></div>
+            </div>
+            {monthlyBudgetPlan.suggestions.length ? monthlyBudgetPlan.suggestions.map((item) => <div key={item.categoryId} className="rounded-xl border border-slate-100 p-3">
+              <div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold">{item.category}</p><span className="text-[10px] text-slate-400">TB: {money(item.averageMonthlySpend)}</span></div>
+              <label className="mt-2 block text-[11px] text-slate-500">Ngân sách tháng (VND)</label>
+              <input type="number" min="0" step="10000" value={item.recommendedAmount} onChange={(event) => updateSuggestedBudget(item.categoryId, event.target.value)} className="input mt-1 w-full"/>
+              {item.existingBudgetAmount !== null && <p className="mt-1 text-[10px] text-slate-500">Ngân sách hiện tại: {money(item.existingBudgetAmount)}</p>}
+            </div>) : <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-700">Chưa có đủ lịch sử chi tiêu theo danh mục để đề xuất ngân sách.</p>}
+            <p className="text-[10px] leading-4 text-slate-400">{monthlyBudgetPlan.disclaimer}</p>
+            <button type="button" onClick={applyMonthlyBudgetPlan} disabled={monthlyBudgetApplying || !monthlyBudgetPlan.suggestions.length} className="btn-primary w-full disabled:opacity-50">{monthlyBudgetApplying ? 'Đang áp dụng…' : 'Xác nhận và áp dụng ngân sách'}</button>
+          </div> : !monthlyBudgetError && <p className="mt-3 text-xs text-slate-400">Đang tính ngân sách phù hợp…</p>}
+          {monthlyBudgetPlan?.dataQuality?.truncated && <p className="mt-2 text-[10px] text-amber-600">Dữ liệu lịch sử đã chạm giới hạn truy vấn.</p>}
         </div>
         <div className="card">
           <h2 className="flex items-center gap-2 font-bold"><Sparkles size={18}/>AI Agent chủ động</h2>
