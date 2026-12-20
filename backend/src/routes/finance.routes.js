@@ -310,7 +310,8 @@ router.post('/transactions', async (req, res, next) => {
     if (risk.requiredConfirmation && !data.riskAcknowledged) {
       return res.status(409).json({ code: 'TRANSACTION_RISK_CONFIRMATION_REQUIRED', message: 'Giao dịch có dấu hiệu bất thường. Vui lòng kiểm tra và xác nhận trước khi lưu.', risk });
     }
-    const { riskAcknowledged, ...transactionData } = data;
+    const transactionData = { ...data };
+    delete transactionData.riskAcknowledged;
     const transaction = await prisma.$transaction(async (tx) => {
       const created = await tx.transaction.create({ data: { ...transactionData, userId: req.userId } });
       if (data.type === 'expense') {
