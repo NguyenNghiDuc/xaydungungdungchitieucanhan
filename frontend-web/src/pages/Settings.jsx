@@ -14,6 +14,9 @@ export default function Settings() {
   const [sessions, setSessions] = useState([]);
   const [securityActivity, setSecurityActivity] = useState([]);
   const [securityRisk, setSecurityRisk] = useState(null);
+  const [twoFactorPassword, setTwoFactorPassword] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [twoFactorAction, setTwoFactorAction] = useState('');
   const [code, setCode] = useState('');
   const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '' });
   const [avatarUrl, setAvatarUrl] = useState('');
@@ -98,6 +101,24 @@ export default function Settings() {
       await Promise.all([loadSessions(), loadSecurityActivity(), loadSecurityRisk()]);
     }, 'Đã thu hồi phiên đăng nhập');
   };
+  const requestTwoFactorChange = async (action) => {
+    await save(async () => {
+      await api.post('/auth/security/2fa/request', { currentPassword: twoFactorPassword, action });
+      setTwoFactorAction(action);
+      setTwoFactorPassword('');
+      setTwoFactorCode('');
+    }, 'Đã gửi mã OTP tới email của bạn');
+  };
+  const verifyTwoFactorChange = async (event) => {
+    event.preventDefault();
+    await save(async () => {
+      const { data } = await api.post('/auth/security/2fa/verify', { code: twoFactorCode, action: twoFactorAction });
+      updateUser({ twoFactorEnabled: data.twoFactorEnabled });
+      setTwoFactorAction('');
+      setTwoFactorCode('');
+      await loadSecurityActivity();
+    }, 'Đã cập nhật xác thực hai bước');
+  };
   const revokeOtherSessions = () => {
     if (!window.confirm('Đăng xuất tất cả thiết bị khác? Phiên hiện tại vẫn được giữ.')) return;
     return save(async () => {
@@ -143,6 +164,11 @@ export default function Settings() {
       </section>
 
       <section className="card mt-5">
+        <div className="flex items-center justify-between gap-3"><div><h2 className="font-bold">Xác thực hai bước qua email</h2><p className="mt-1 text-xs text-slate-500">Khi bật, mỗi lần đăng nhập cần thêm mã OTP gửi tới email.</p></div><span className={user?.twoFactorEnabled ? 'rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700' : 'rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600'}>{user?.twoFactorEnabled ? 'Đang bật' : 'Đang tắt'}</span></div>
+        {!twoFactorAction ? <div className="mt-4 flex flex-wrap items-end gap-2"><label className="min-w-52 flex-1 text-sm">Mật khẩu hiện tại<input className="input mt-1" type="password" value={twoFactorPassword} onChange={(event) => setTwoFactorPassword(event.target.value)} placeholder="Nhập mật khẩu để xác nhận"/></label><button className="btn-primary" disabled={!twoFactorPassword} onClick={() => requestTwoFactorChange(user?.twoFactorEnabled ? 'disable' : 'enable')}>{user?.twoFactorEnabled ? 'Tắt xác thực 2 bước' : 'Bật xác thực 2 bước'}</button></div> : <form onSubmit={verifyTwoFactorChange} className="mt-4 flex flex-wrap gap-2"><input className="input max-w-44" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="Mã OTP 6 số" value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value)} required/><button className="btn-primary">Xác nhận {twoFactorAction === 'enable' ? 'bật' : 'tắt'}</button><button type="button" className="btn-secondary" onClick={() => setTwoFactorAction('')}>Hủy</button></form>}
+      </section>
+
+      <section className="card mt-5">
         <h2 className="font-bold">Đổi mật khẩu</h2>
         <form onSubmit={changePassword} className="mt-4 grid gap-3 sm:grid-cols-2">
           <input className="input" type="password" placeholder="Mật khẩu hiện tại" value={passwords.currentPassword} onChange={(event) => setPasswords({ ...passwords, currentPassword: event.target.value })} required/>
@@ -181,7 +207,7 @@ export default function Settings() {
         <div className="mt-3 divide-y">
           {securityActivity.length ? securityActivity.map((event) => <div key={event.id} className="py-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={event.newDevice || event.newIp || event.failed || event.action?.includes('password') ? 'font-semibold text-amber-700' : 'font-medium'}>{event.failed ? 'Đăng nhập thất bại' : event.newDevice ? 'Đăng nhập từ thiết bị mới' : event.newIp ? 'Đăng nhập từ IP mới' : event.action === 'security.password_changed' ? 'Đã đổi mật khẩu' : event.action === 'security.password_reset' ? 'Đã đặt lại mật khẩu' : event.action === 'security.profile_name_changed' ? 'Đã thay đổi tên hồ sơ' : event.action === 'security.session_revoked' ? 'Đã thu hồi phiên đăng nhập' : event.action === 'security.sessions_revoked_others' ? 'Đã đăng xuất thiết bị khác' : 'Đăng nhập tài khoản'}</span>
+              <span className={event.newDevice || event.newIp || event.failed || event.action?.includes('password') ? 'font-semibold text-amber-700' : 'font-medium'}>{event.failed ? 'Đăng nhập thất bại' : event.newDevice ? 'Đăng nhập từ thiết bị mới' : event.newIp ? 'Đăng nhập từ IP mới' : event.action === 'security.password_changed' ? 'Đã đổi mật khẩu' : event.action === 'security.password_reset' ? 'Đã đặt lại mật khẩu' : event.action === 'security.profile_name_changed' ? 'Đã thay đổi tên hồ sơ' : event.action === 'security.session_revoked' ? 'Đã thu hồi phiên đăng nhập' : event.action === 'security.sessions_revoked_others' ? 'Đã đăng xuất thiết bị khác' : event.action === 'security.two_factor_enabled' ? 'Đã bật xác thực hai bước' : event.action === 'security.two_factor_disabled' ? 'Đã tắt xác thực hai bước' : 'Đăng nhập tài khoản'}</span>
               {event.current && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Phiên hiện tại</span>}
             </div>
             <p className="mt-1 text-xs text-slate-500">{new Date(event.createdAt).toLocaleString('vi-VN')} · IP: {event.ipAddress || 'Không xác định'}</p>
