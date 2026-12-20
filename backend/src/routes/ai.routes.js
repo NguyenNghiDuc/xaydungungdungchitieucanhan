@@ -387,7 +387,8 @@ router.get('/agent/weekly-plan', async (req, res, next) => {
       })
     ]);
     const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
-    const history = vnd.filter((item) => item.date < today);
+    const currentMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const history = vnd.filter((item) => item.date >= historyStart && item.date < currentMonthStart);
     const monthlyExpense = history.filter((item) => item.type === 'expense')
       .reduce((sum, item) => sum + Number(item.amount), 0) / 3;
     const dailyBaseline = monthlyExpense / 30;
@@ -398,22 +399,22 @@ router.get('/agent/weekly-plan', async (req, res, next) => {
       return sum + remaining / days;
     }, 0);
     const budgetRemaining = budgets.reduce((sum, budget) => {
-      const spent = history.filter((item) => item.type === 'expense' && item.categoryId === budget.categoryId
-        && item.date >= budget.startDate && (!budget.endDate || item.date <= budget.endDate))
+      const spent = vnd.filter((item) => item.type === 'expense' && item.categoryId === budget.categoryId
+        && item.date >= budget.startDate && item.date < today && (!budget.endDate || item.date <= budget.endDate))
         .reduce((total, item) => total + Number(item.amount), 0);
       return sum + Math.max(0, Number(budget.amount) - spent);
     }, 0);
     const activeBudgetDaily = budgets.length
-      ? Math.min(...budgets.map((budget) => {
-        const spent = history.filter((item) => item.type === 'expense' && item.categoryId === budget.categoryId
-          && item.date >= budget.startDate && (!budget.endDate || item.date <= budget.endDate))
+      ? budgets.reduce((dailyTotal, budget) => {
+        const spent = vnd.filter((item) => item.type === 'expense' && item.categoryId === budget.categoryId
+          && item.date >= budget.startDate && item.date < today && (!budget.endDate || item.date <= budget.endDate))
           .reduce((total, item) => total + Number(item.amount), 0);
         const remaining = Math.max(0, Number(budget.amount) - spent);
         const daysLeft = budget.endDate
           ? Math.max(1, Math.ceil((new Date(budget.endDate) - today) / 86400000))
           : 30;
-        return remaining / daysLeft;
-      }))
+        return dailyTotal + remaining / daysLeft;
+      }, 0)
       : null;
     const dailyCap = dailyBaseline > 0
       ? Math.max(0, Math.min(dailyBaseline, activeBudgetDaily ?? dailyBaseline) - goalDailyReserve)
