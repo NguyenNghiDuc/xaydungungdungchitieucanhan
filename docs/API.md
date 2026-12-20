@@ -191,3 +191,11 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Nhắc ghi nhận chi tiêu lúc 20:00 mỗi ngày chỉ chạy khi người dùng chủ động bật tùy chọn này và chưa có giao dịch chi tiêu trong ngày. Tùy chọn mặc định tắt để tránh làm phiền.
 - Các thông báo dùng loại `weekly` hoặc `daily`, lưu trong hộp thông báo và gửi push qua Firebase nếu thiết bị đã đăng ký. Người dùng có thể bật/tắt từng loại trong Cài đặt.
 - Scheduler không tạo giao dịch, không chuyển tiền và không gửi nhắc nhở hằng ngày nếu tùy chọn chưa được bật.
+
+
+### AI phát hiện chi bất thường và cơ hội tiết kiệm
+- `GET /ai/agent/savings-opportunities`: phân tích chi tiêu VND theo danh mục, so sánh chi tiêu tháng hiện tại với trung bình của 3 tháng hoàn chỉnh trước đó và ước tính xu hướng cuối tháng theo số ngày đã qua.
+- Đánh dấu danh mục có mức chi dự phóng tối thiểu 100.000 VND và cao hơn ít nhất 50% so với trung bình tháng trước đó (khi baseline ít nhất 50.000 VND).
+- Trả về số đã chi, mức dự phóng, trung bình lịch sử, tỷ lệ sử dụng ngân sách (nếu có), gợi ý hành động và kịch bản tiết kiệm giả định 10% ở từng danh mục.
+- Tổng tiết kiệm tiềm năng là tổng kịch bản giảm 10% trên các danh mục được phân tích; đây không phải cam kết tiết kiệm thực tế. Không tự sửa, xóa giao dịch hoặc thay đổi ngân sách.
+- Chỉ dùng giao dịch VND của tài khoản hiện tại; trả metadata nếu truy vấn chạm giới hạn 5.000 giao dịch. Cần kiểm tra các khoản thiết yếu và dữ liệu đã nhập trước khi làm theo khuyến nghị.
