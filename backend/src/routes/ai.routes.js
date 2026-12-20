@@ -789,7 +789,6 @@ router.get('/agent/financial-optimization', async (req, res, next) => {
     const now = new Date();
     const monthStart = monthStartUtc(now);
     const historyStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1));
-    const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     const [transactions, wallets, debts, goals, categories] = await Promise.all([
       prisma.transaction.findMany({
         where: { userId: req.userId, date: { gte: historyStart, lt: monthStart } },
