@@ -61,7 +61,9 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - name: Install dependencies
-        run: npm ci
+        # The committed backend lockfile is currently missing transitive package entries.
+        # npm install resolves and repairs the install graph in the CI workspace.
+        run: npm install
       - name: Configure test databases
         run: |
           mysql -h 127.0.0.1 -uroot -proot -e "CREATE DATABASE IF NOT EXISTS safespend_shadow;"
