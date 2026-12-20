@@ -1,6 +1,7 @@
 import app from './app.js';
 import { prisma } from './config/prisma.js';
 import { runDebtReminders, runDueRecurringTransactions, runGoalReminders } from './services/recurring.service.js';
+import { runSmartFinanceReminders } from './services/smart-finance-reminder.service.js';
 
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL must be configured');
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -16,8 +17,9 @@ const scheduler = setInterval(async () => {
     const recurringRuns = await runDueRecurringTransactions();
     const debtReminders = await runDebtReminders();
     const goalReminders = await runGoalReminders();
-    if (recurringRuns || debtReminders || goalReminders) {
-      console.info(`SafeSpend jobs: ${recurringRuns} recurring runs, ${debtReminders} debt reminders, ${goalReminders} goal reminders`);
+    const smartReminders = await runSmartFinanceReminders();
+    if (recurringRuns || debtReminders || goalReminders || smartReminders) {
+      console.info(`SafeSpend jobs: ${recurringRuns} recurring runs, ${debtReminders} debt reminders, ${goalReminders} goal reminders, ${smartReminders} smart finance reminders`);
     }
   } catch (error) {
     console.error('SafeSpend scheduled job failed', error);
