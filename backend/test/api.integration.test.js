@@ -150,6 +150,35 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(dashboard.data.expense, 100);
   assert.equal(dashboard.data.balance, 900);\n\n  const forecast = await request('/forecast', { token: tokenA });\n  assert.equal(forecast.response.status, 200);\n  assert.equal(forecast.data.currentBalance, 900);\n  assert.equal(forecast.data.actual.expense, 100);\n  assert.equal(forecast.data.confidence, 'insufficient');\n  assert.equal(forecast.data.projected.endingBalance, 900);\n  const isolatedForecast = await request('/forecast', { token: tokenB });\n  assert.equal(isolatedForecast.response.status, 200);\n  assert.equal(isolatedForecast.data.currentBalance, 0);
 
+  const futureDate = (days) => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return date.toISOString();
+  };
+  const recurringCashflow = await request('/recurring', {
+    token: tokenA,
+    method: 'POST',
+    body: { walletId: walletA.id, categoryId: incomeCategory.id, type: 'income', amount: 500, frequency: 'monthly', startAt: futureDate(5), note: 'Scheduled salary' }
+  });
+  assert.equal(recurringCashflow.response.status, 201);
+  const dueDebt = await request('/debts', {
+    token: tokenA,
+    method: 'POST',
+    body: { type: 'payable', counterparty: 'Cashflow test lender', principal: 200, dueAt: futureDate(8) }
+  });
+  assert.equal(dueDebt.response.status, 201);
+  const cashflow = await request('/cashflow?days=30', { token: tokenA });
+  assert.equal(cashflow.response.status, 200);
+  assert.equal(cashflow.data.events.length, 2);
+  assert.equal(cashflow.data.projectedIncome, 500);
+  assert.equal(cashflow.data.projectedExpense, 200);
+  assert.equal(cashflow.data.projectedEndingBalance, 1200);
+  assert.ok(cashflow.data.daily.length === 30);
+  const isolatedCashflow = await request('/cashflow?days=30', { token: tokenB });
+  assert.equal(isolatedCashflow.response.status, 200);
+  assert.equal(isolatedCashflow.data.events.length, 0);
+  assert.equal(isolatedCashflow.data.projectedEndingBalance, 0);
+
   const filtered = await request('/transactions?type=expense&search=Integration', { token: tokenA });
   assert.equal(filtered.response.status, 200);
   assert.equal(filtered.data.length, 1);
