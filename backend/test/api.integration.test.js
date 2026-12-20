@@ -322,6 +322,17 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(agentInsights.response.status, 200);
   assert.equal(agentInsights.data.currency, 'VND');
   assert.ok(Array.isArray(agentInsights.data.insights));
+  const fraudDetection = await request('/ai/agent/fraud-detection', { token: tokenA });
+  assert.equal(fraudDetection.response.status, 200);
+  assert.equal(fraudDetection.data.currency, 'VND');
+  assert.equal(fraudDetection.data.periodDays, 90);
+  assert.ok(Array.isArray(fraudDetection.data.signals));
+  assert.equal(typeof fraudDetection.data.summary.possibleDuplicates, 'number');
+  const isolatedFraudDetection = await request('/ai/agent/fraud-detection', { token: tokenB });
+  assert.equal(isolatedFraudDetection.response.status, 200);
+  assert.equal(isolatedFraudDetection.data.summary.transactionsAnalyzed, 0);
+  const invalidFraudWindow = await request('/ai/agent/fraud-detection?days=500', { token: tokenA });
+  assert.equal(invalidFraudWindow.response.status, 400);
   const isolatedAgentInsights = await request('/ai/agent/insights', { token: tokenB });
   assert.equal(isolatedAgentInsights.response.status, 200);
   assert.equal(isolatedAgentInsights.data.currentBalanceVnd, 0);
