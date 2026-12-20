@@ -147,3 +147,9 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 
 `GET /goals` trả về tiến độ, số tiền còn thiếu, mức cần tiết kiệm mỗi ngày/tháng và dự báo nguy cơ trễ hạn dựa trên đóng góp trong 30 ngày gần nhất. Dự báo chỉ là ước tính theo tốc độ gần đây, không phải cam kết kết quả.
 \n\n### Nhắc nhở mục tiêu tiết kiệm\n\nBackend scheduler kiểm tra mỗi phút: nhắc trước hạn 7, 3 và 1 ngày; nhắc mục tiêu quá hạn theo ngày; cảnh báo hàng tuần nếu tốc độ đóng góp 30 ngày gần nhất dự báo không đạt mục tiêu. Thông báo dùng loại `goal`, tôn trọng tùy chọn thông báo của người dùng và được chống trùng bằng dedupe key. Push notification cần cấu hình Firebase như phần Push.\n
+
+### Chỉ số sức khỏe tài chính cá nhân
+- `GET /financial-health` trả về điểm 0–100, mức đánh giá, độ phủ dữ liệu, các thành phần và khuyến nghị.
+- Điểm tổng hợp có trọng số: khả năng tiết kiệm (30%), kiểm soát chi tiêu (25%), quỹ dự phòng (20%), áp lực nợ (15%) và tiến độ mục tiêu (10%). Thành phần không đủ dữ liệu bị loại khỏi phép tính và trọng số được chuẩn hóa lại.
+- Thu nhập/chi tiêu và số dư chỉ tính giao dịch/ví VND; thu nhập và chi tiêu bình quân dùng ba tháng lịch hoàn chỉnh trước tháng hiện tại. Dư nợ phải trả không được bù trừ với khoản phải thu.
+- Đây là chỉ báo tham khảo, không phải tư vấn tài chính chuyên nghiệp. Dữ liệu thiếu không bị mặc định xem là tình trạng xấu.
