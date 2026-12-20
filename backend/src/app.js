@@ -17,6 +17,7 @@ import reportsRoutes from './routes/reports.routes.js';
 import assetsRoutes from './routes/assets.routes.js';
 import groupsRoutes from './routes/groups.routes.js';
 import calendarRoutes from './routes/calendar.routes.js';
+import pushRoutes from './routes/push.routes.js';
 
 const app = express();
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
@@ -49,6 +50,7 @@ app.use('/api', authRequired, receiptsRoutes);
 app.use('/api', authRequired, assetsRoutes);
 app.use('/api', authRequired, groupsRoutes);
 app.use('/api', authRequired, calendarRoutes);
+app.use('/api/push', authRequired, pushRoutes);
 app.use('/api/reports', authRequired, reportsRoutes);
 app.use('/api/ai', authRequired, rateLimit({ windowMs: 60 * 1000, limit: 20 }), aiRoutes);
 
