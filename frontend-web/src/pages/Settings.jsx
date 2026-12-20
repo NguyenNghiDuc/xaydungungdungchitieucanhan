@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 
 const initialSettings = {
   theme: 'light', language: 'vi', currency: 'VND', dateFormat: 'dd/MM/yyyy',
-  notificationPreferences: { budget: true, goal: true, debt: true, transaction: true, recurring: true, system: true }
+  notificationPreferences: { budget: true, goal: true, debt: true, transaction: true, recurring: true, system: true, wallet: true, anomaly: true }
 };
 
 export default function Settings() {
@@ -119,7 +119,7 @@ export default function Settings() {
           <label className="text-sm">Tiền tệ hiển thị<select className="input mt-1" value={settings.currency} onChange={(event) => changeSettings({ ...settings, currency: event.target.value })}>{['VND','USD','EUR','JPY'].map((currency) => <option key={currency}>{currency}</option>)}</select></label>
           <label className="text-sm">Định dạng ngày<select className="input mt-1" value={settings.dateFormat} onChange={(event) => changeSettings({ ...settings, dateFormat: event.target.value })}>{['dd/MM/yyyy','MM/dd/yyyy','yyyy-MM-dd'].map((format) => <option key={format}>{format}</option>)}</select></label>
         </div>
-        <div className="mt-4 flex flex-wrap gap-4">{Object.entries(settings.notificationPreferences).map(([kind, enabled]) => <label key={kind} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(event) => changeSettings({ ...settings, notificationPreferences: { ...settings.notificationPreferences, [kind]: event.target.checked } })}/>{kind}</label>)}</div>
+        <div className="mt-4 flex flex-wrap gap-4">{Object.entries(settings.notificationPreferences).map(([kind, enabled]) => <label key={kind} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(event) => changeSettings({ ...settings, notificationPreferences: { ...settings.notificationPreferences, [kind]: event.target.checked } })}/>{{ budget: 'Ngân sách', goal: 'Mục tiêu tiết kiệm', debt: 'Khoản nợ', transaction: 'Giao dịch', recurring: 'Giao dịch định kỳ', system: 'Hệ thống', wallet: 'Số dư ví thấp', anomaly: 'Chi tiêu bất thường' }[kind] || kind}</label>)}</div>
         <button onClick={saveSettings} className="btn-primary mt-5">Lưu cài đặt</button>
       </section>
 
