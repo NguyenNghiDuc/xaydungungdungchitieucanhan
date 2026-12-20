@@ -338,6 +338,15 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   });
   assert.equal(invalidScenario.response.status, 400);
 
+  const savingsAnalysis = await request('/ai/agent/savings-opportunities', { token: tokenA });
+  assert.equal(savingsAnalysis.response.status, 200);
+  assert.equal(savingsAnalysis.data.currency, 'VND');
+  assert.ok(Array.isArray(savingsAnalysis.data.opportunities));
+  assert.equal(typeof savingsAnalysis.data.summary.estimatedMonthlySavingsIfCut10Percent, 'number');
+  const isolatedSavingsAnalysis = await request('/ai/agent/savings-opportunities', { token: tokenB });
+  assert.equal(isolatedSavingsAnalysis.response.status, 200);
+  assert.ok(Array.isArray(isolatedSavingsAnalysis.data.recommendations));
+
   const weeklyPlan = await request('/ai/agent/weekly-plan', { token: tokenA });
   assert.equal(weeklyPlan.response.status, 200);
   assert.equal(weeklyPlan.data.currency, 'VND');
