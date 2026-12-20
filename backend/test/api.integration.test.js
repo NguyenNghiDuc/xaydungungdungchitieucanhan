@@ -80,9 +80,18 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(badLogin.response.status, 401);
   const login = await request('/auth/login', {
     method: 'POST',
-    body: { email: emailA, password: 'a-strong-password' }
+    body: { email: emailA, password: 'a-strong-password' },
+    headers: { 'User-Agent': 'SafeSpend Integration New Device/1.0' }
   });
   assert.equal(login.response.status, 200);
+  const newDeviceActivity = await request('/auth/security/activity', { token: login.data.accessToken });
+  assert.equal(newDeviceActivity.response.status, 200);
+  assert.ok(newDeviceActivity.data.some((event) => event.newDevice === true));
+  const newDeviceAlert = await request('/notifications', { token: login.data.accessToken });
+  assert.ok(newDeviceAlert.data.some((item) => item.title === 'Đăng nhập từ thiết bị mới'));
+  const activeSessions = await request('/auth/sessions', { token: login.data.accessToken });
+  assert.equal(activeSessions.response.status, 200);
+  assert.ok(activeSessions.data.some((session) => session.current));
   assert.equal(login.data.user.id, userAId);
 
   const refreshed = await request('/auth/refresh', {
