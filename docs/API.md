@@ -31,7 +31,7 @@ Các endpoint có thao tác tạo/sửa/xóa dùng JSON và kiểm tra input b�
 
 | Method | Path | Mô tả |
 |---|---|---|
-| GET | `/dashboard` | Số dư, thu/chi và dữ liệu dashboard |\n| GET | `/forecast` | Dự báo số dư cuối tháng theo trung bình 3 tháng hoàn chỉnh trước đó |
+| GET | `/dashboard` | Số dư, thu/chi và dữ liệu dashboard |\n| GET | `/forecast` | Dự báo số dư cuối tháng theo trung bình 3 tháng hoàn chỉnh trước đó |\n| GET | `/cashflow?days=30` | Dòng tiền 1–90 ngày tới từ giao dịch định kỳ và công nợ đến hạn |
 | GET, POST | `/wallets` | Danh sách/tạo ví |
 | PUT, DELETE | `/wallets/:id` | Sửa/xóa ví |
 | POST | `/wallets/transfers` | Chuyển tiền giữa hai ví |
@@ -133,3 +133,10 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 4. Run `npm install` in `backend`, `npx prisma generate`, and `npx prisma migrate deploy`. Run `flutter pub get` in `mobile-app` and build/run on a physical Android/iOS device with notification permission enabled.
 5. Without Firebase credentials, the API continues to create in-app notifications and push delivery is skipped. Do not add Firebase service-account JSON or private keys to the repository.
 \n\n### Monthly financial forecast\n- `GET /forecast` uses the authenticated user's wallet balances and transactions only.\n- The baseline is the average income/expense across the previous three complete calendar months, prorated for the remaining days in the current month.\n- Response includes actual month-to-date totals, expected remaining income/expense, projected month-end balance, historical category averages, data-confidence label, and warnings.\n- When there is no transaction history in the previous three months, the endpoint does not invent a baseline; expected remaining amounts are zero and confidence is `insufficient`.\n- This is a statistical estimate, not an AI/LLM-generated prediction or a guarantee of future balance.\n
+
+### 30-day cash-flow projection
+- `GET /cashflow?days=30` accepts 1–90 days (defaults to 30).
+- Includes future occurrences of active recurring transactions within the requested window and outstanding debts with a due date in that window.
+- Payable debts are projected as outflows; receivable debts are projected as inflows. Outstanding amount is principal minus paid amount.
+- Returns event list, daily inflow/outflow/net and projected closing balance, plus the lowest projected balance/date.
+- This is a schedule-based projection, not a guarantee. It excludes unscheduled day-to-day spending, and it does not create or execute transactions.
