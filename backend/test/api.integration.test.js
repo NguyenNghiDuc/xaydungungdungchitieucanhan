@@ -92,6 +92,9 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(loginRisk.response.status, 200);
   assert.ok(loginRisk.data.failedAttempts24h >= 1);
   assert.equal(loginRisk.data.level, 'review');
+  assert.ok(Array.isArray(loginRisk.data.signals));
+  assert.equal(typeof loginRisk.data.unusualLoginTime, 'boolean');
+  assert.equal(loginRisk.data.loginHistoryDays, 90);
   const newDeviceAlert = await request('/notifications', { token: login.data.accessToken });
   assert.ok(newDeviceAlert.data.some((item) => item.title === 'Đăng nhập từ thiết bị mới'));
   const activeSessions = await request('/auth/sessions', { token: login.data.accessToken });
