@@ -46,10 +46,11 @@ Các endpoint có thao tác tạo/sửa/xóa dùng JSON và kiểm tra input b�
 | GET | `/transactions/:id` | Chi tiết giao dịch |
 | PUT, DELETE | `/transactions/:id` | Sửa/xóa giao dịch |
 | POST | `/transactions/check-duplicate` | Kiểm tra giao dịch có khả năng trùng |
+| POST | `/transactions/risk-check` | Kiểm tra số tiền bất thường, giao dịch trùng và tần suất giao dịch trước khi lưu |
 | GET, POST | `/budgets` | Danh sách/tạo ngân sách |
 | PUT, DELETE | `/budgets/:id` | Sửa/xóa ngân sách |
 
-Danh sách giao dịch hỗ trợ filter/pagination qua query parameters. Các thay đổi số dư trong giao dịch, chuyển tiền và đóng góp mục tiêu được bảo vệ bằng database transaction; xung đột đồng thời trả HTTP 409 để client thử lại.
+Danh sách giao dịch hỗ trợ filter/pagination qua query parameters. Trước khi tạo giao dịch, client gọi `/transactions/risk-check`; nếu API trả `requiredConfirmation: true`, giao diện phải hiển thị các tín hiệu để người dùng tự xác nhận. API `POST /transactions` cũng kiểm tra lại ở server và trả HTTP 409 với code `TRANSACTION_RISK_CONFIRMATION_REQUIRED` nếu chưa có `riskAcknowledged: true`, nên không thể bỏ qua cảnh báo chỉ bằng cách bỏ qua giao diện. Các heuristic hiện gồm giao dịch trùng số tiền/thông tin trong khoảng 5 phút, khoản chi lớn hoặc cao gấp 4 lần trung vị lịch sử cùng danh mục, và từ 5 giao dịch trong một ví trong 10 phút. Đây là cảnh báo hỗ trợ kiểm tra, không phải kết luận gian lận và không tự động khóa ví hay xóa giao dịch. Các thay đổi số dư trong giao dịch, chuyển tiền và đóng góp mục tiêu được bảo vệ bằng database transaction; xung đột đồng thời trả HTTP 409 để client thử lại.
 
 ## Goals, debts, recurring, notifications, settings
 
