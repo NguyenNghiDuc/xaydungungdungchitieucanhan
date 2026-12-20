@@ -210,6 +210,12 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Integration assertions bao gồm preview, apply, kiểm tra ngân sách được lưu và từ chối danh mục của tài khoản khác.
 
 
+### AI phát hiện giao dịch đáng ngờ
+- `GET /ai/agent/fraud-detection?days=90`: rà soát giao dịch chi VND trong 7–180 ngày, mặc định 90 ngày; tối đa 5.000 giao dịch.
+- Phát hiện khoản có thể trùng, chi tiêu cao hơn nhiều so với trung vị danh mục và nhiều giao dịch dồn dập trong 30 phút.
+- Trả về mức độ cần rà soát, căn cứ, giao dịch liên quan và khuyến nghị xác minh. Giao dịch định kỳ được loại khỏi kiểm tra trùng lặp.
+- Đây là cảnh báo heuristic, không phải kết luận gian lận; không khóa ví, xóa giao dịch hoặc tự liên hệ ngân hàng. Chỉ phân tích dữ liệu VND thuộc tài khoản hiện tại.
+
 ### AI tối ưu phân bổ tài chính cá nhân
 - `GET /ai/agent/financial-optimization`: phân tích thu nhập/chi tiêu VND trong ba tháng hoàn chỉnh, số dư ví VND, dư nợ, khoản đến hạn và mục tiêu tiết kiệm đang hoạt động.
 - Đề xuất phân bổ tháng thành chi phí thiết yếu, chi tiêu linh hoạt, trả nợ, quỹ dự phòng (mục tiêu tối đa tương đương ba tháng chi phí thiết yếu) và mục tiêu tiết kiệm. Tên danh mục được đối chiếu bằng từ khóa để ước lượng thiết yếu; người dùng cần kiểm tra phân loại.
