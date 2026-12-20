@@ -149,7 +149,18 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   const dashboard = await request('/dashboard', { token: tokenA });
   assert.equal(dashboard.response.status, 200);
   assert.equal(dashboard.data.expense, 100);
-  assert.equal(dashboard.data.balance, 900);\n\n  const forecast = await request('/forecast', { token: tokenA });\n  assert.equal(forecast.response.status, 200);\n  assert.equal(forecast.data.currentBalance, 900);\n  assert.equal(forecast.data.actual.expense, 100);\n  assert.equal(forecast.data.confidence, 'insufficient');\n  assert.equal(forecast.data.projected.endingBalance, 900);\n  const isolatedForecast = await request('/forecast', { token: tokenB });\n  assert.equal(isolatedForecast.response.status, 200);\n  assert.equal(isolatedForecast.data.currentBalance, 0);
+  assert.equal(dashboard.data.balance, 900);\n\n  const forecast = await request('/forecast', { token: tokenA });\n  assert.equal(forecast.response.status, 200);\n  assert.equal(forecast.data.currentBalance, 900);\n  assert.equal(forecast.data.actual.expense, 100);\n  assert.equal(forecast.data.confidence, 'insufficient');\n  assert.equal(forecast.data.projected.endingBalance, 900);
+  const financialHealth = await request('/financial-health', { token: tokenA });
+  assert.equal(financialHealth.response.status, 200);
+  assert.equal(financialHealth.data.currency, 'VND');
+  assert.equal(financialHealth.data.components.length, 5);
+  assert.equal(financialHealth.data.coverage.totalComponents, 5);
+  assert.equal(typeof financialHealth.data.recommendations[0], 'string');
+  const isolatedHealth = await request('/financial-health', { token: tokenB });
+  assert.equal(isolatedHealth.response.status, 200);
+  assert.equal(isolatedHealth.data.metrics.balance, 0);
+  assert.equal(isolatedHealth.data.coverage.incomeTransactions, 0);
+\n  const isolatedForecast = await request('/forecast', { token: tokenB });\n  assert.equal(isolatedForecast.response.status, 200);\n  assert.equal(isolatedForecast.data.currentBalance, 0);
 
   const futureDate = (days) => {
     const date = new Date();
