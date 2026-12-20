@@ -337,6 +337,15 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   });
   assert.equal(invalidScenario.response.status, 400);
 
+  const weeklyPlan = await request('/ai/agent/weekly-plan', { token: tokenA });
+  assert.equal(weeklyPlan.response.status, 200);
+  assert.equal(weeklyPlan.data.currency, 'VND');
+  assert.equal(weeklyPlan.data.days.length, 7);
+  assert.equal(weeklyPlan.data.plan.dailySpendingLimit, null);
+  const isolatedWeeklyPlan = await request('/ai/agent/weekly-plan', { token: tokenB });
+  assert.equal(isolatedWeeklyPlan.response.status, 200);
+  assert.equal(isolatedWeeklyPlan.data.days.length, 7);
+
   const aiStatus = await request('/ai/status', { token: tokenA });
   assert.equal(aiStatus.response.status, 200);
   const chat = await request('/ai/chat', { token: tokenA, method: 'POST', body: { message: 'Tóm tắt chi tiêu' } });
