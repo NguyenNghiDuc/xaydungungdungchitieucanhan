@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
 import { serialize } from '../utils/serialize.js';
-import { createNotification, notifyBudgetThresholds } from '../services/notification.service.js';
+import { createNotification, notifyBudgetThresholds, notifyLowWalletBalance } from '../services/notification.service.js';
 
 const router = Router();
 const amount = z.coerce.number().finite().positive().max(9_999_999_999_999.99);
@@ -62,6 +62,7 @@ router.post('/wallets/transfers', async (req, res, next) => {
       });
       if (!debited.count) throw Object.assign(new Error('Số dư ví không đủ'), { status: 409 });
       await tx.wallet.update({ where: { id: to.id }, data: { balance: { increment: data.amount } } });
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: from.id, now: data.transferredAt || new Date() });
       return tx.walletTransfer.create({
         data: {
           userId: req.userId,
@@ -127,6 +128,7 @@ router.post('/wallets/:id/adjustments', async (req, res, next) => {
       } else {
         await tx.wallet.update({ where: { id: wallet.id }, data: { balance: { increment: data.amount } } });
       }
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: wallet.id, now: data.date || new Date() });
       await createNotification(tx, {
         userId: req.userId,
         kind: 'transaction',
