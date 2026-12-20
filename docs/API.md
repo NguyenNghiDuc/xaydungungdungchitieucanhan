@@ -176,3 +176,10 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - `POST /ai/agent/simulate`: nhận `incomeChangePercent` (-100 đến 300), `expenseChangePercent` (-90 đến 300), `months` (1 đến 12); mô phỏng dòng tiền và số dư theo trung bình 3 tháng hoàn chỉnh gần nhất.
 - Mô phỏng chỉ sử dụng giao dịch VND và ví VND; không cộng lẫn ngoại tệ. Các khoản chưa ghi nhận, lãi vay và biến động bất thường không nằm trong mô hình.
 - Cảnh báo giao dịch trùng chỉ là gợi ý kiểm tra; không tự xóa/sửa giao dịch. Các cảnh báo dựa trên quy tắc xác định, không phải kết luận chắc chắn từ mô hình học máy.
+
+
+### Kế hoạch tài chính cá nhân 7 ngày
+- `GET /ai/agent/weekly-plan`: tạo kế hoạch chi tiêu cho 7 ngày tính từ ngày hiện tại; trả hạn mức mỗi ngày/tuần, mức chi thực tế từng ngày, phần hạn mức còn lại, mục tiêu tiết kiệm ước tính, khoản nợ đến hạn trong tuần và khuyến nghị.
+- Hạn mức dựa trên chi tiêu VND của 3 tháng hoàn chỉnh gần nhất, ngân sách đang hiệu lực và số tiền cần dành mỗi ngày cho các mục tiêu tiết kiệm còn hạn. Nếu thiếu dữ liệu lịch sử, hạn mức trả về `null` thay vì tự đoán.
+- Tiến độ được tính lại từ giao dịch đã ghi nhận mỗi lần tải hoặc bấm cập nhật; không tạo bảng lưu kế hoạch và không tự động ghi giao dịch/chuyển tiền.
+- Kế hoạch là tham khảo; không bao gồm giao dịch chưa nhập và không bảo đảm dự đoán tương lai.
