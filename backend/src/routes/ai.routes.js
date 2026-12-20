@@ -300,6 +300,74 @@ router.get('/agent/insights', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get('/agent/savings-opportunities', async (req, res, next) => {
+  try {
+    const now = new Date();
+    const monthStart = monthStartUtc(now);
+    const historyStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1));
+    const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const elapsedDays = Math.max(1, Math.ceil((now - monthStart) / 86400000));
+    const daysInMonth = Math.max(1, Math.ceil((nextMonth - monthStart) / 86400000));
+    const [transactions, budgets] = await Promise.all([
+      prisma.transaction.findMany({
+        where: { userId: req.userId, date: { gte: historyStart, lt: nextMonth } },
+        include: { category: { select: { name: true } }, wallet: { select: { currency: true } } },
+        orderBy: { date: 'desc' }, take: 5000
+      }),
+      prisma.budget.findMany({
+        where: { userId: req.userId, startDate: { lte: now }, OR: [{ endDate: null }, { endDate: { gte: now } }] },
+        include: { category: { select: { name: true } } }
+      })
+    ]);
+    const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND' && item.type === 'expense');
+    const categories = new Map();
+    for (const item of vnd) {
+      const id = item.categoryId || 'uncategorized';
+      const row = categories.get(id) || { categoryId: item.categoryId, name: item.category?.name || 'Chưa phân loại', current: 0, previous: 0 };
+      if (item.date >= monthStart) row.current += Number(item.amount);
+      else row.previous += Number(item.amount);
+      categories.set(id, row);
+    }
+    const opportunities = [...categories.values()].map((row) => {
+      const baselineMonthly = row.previous / 3;
+      const projectedMonthly = row.current / elapsedDays * daysInMonth;
+      const increasePercent = baselineMonthly > 0 ? Math.round((projectedMonthly / baselineMonthly - 1) * 100) : null;
+      const budget = budgets.find((item) => item.categoryId === row.categoryId);
+      const budgetSpent = budget ? vnd.filter((item) => item.categoryId === row.categoryId
+        && item.date >= budget.startDate && (!budget.endDate || item.date <= budget.endDate))
+        .reduce((sum, item) => sum + Number(item.amount), 0) : null;
+      const budgetPercent = budget && Number(budget.amount) > 0 ? Math.round(budgetSpent / Number(budget.amount) * 100) : null;
+      return {
+        categoryId: row.categoryId, category: row.name,
+        spentThisMonth: Math.round(row.current), averagePreviousMonths: Math.round(baselineMonthly),
+        projectedThisMonth: Math.round(projectedMonthly), increasePercent,
+        budgetAmount: budget ? Math.round(Number(budget.amount)) : null, budgetPercent,
+        suggestedCutPercent: 10,
+        potentialMonthlySavings: Math.round(projectedMonthly * 0.1),
+        unusual: baselineMonthly >= 50000 && projectedMonthly >= 100000 && projectedMonthly >= baselineMonthly * 1.5
+      };
+    }).filter((row) => row.spentThisMonth > 0)
+      .sort((a, b) => Number(b.unusual) - Number(a.unusual) || b.projectedThisMonth - a.projectedThisMonth)
+      .slice(0, 8);
+    const unusual = opportunities.filter((item) => item.unusual);
+    const potentialSavings = opportunities.reduce((sum, item) => sum + item.potentialMonthlySavings, 0);
+    const recommendations = opportunities.slice(0, 5).map((item) => ({
+      category: item.category,
+      action: item.unusual
+        ? 'Kiểm tra các khoản tăng gần đây, tạm hoãn mua sắm chưa cần thiết và đặt giới hạn cho phần còn lại của tháng.'
+        : 'Rà soát các khoản mua không thiết yếu; thử giảm 10% chi tiêu danh mục này trong tháng tới.',
+      estimatedMonthlySavings: item.potentialMonthlySavings
+    }));
+    res.json({
+      generatedAt: now, currency: 'VND', period: { elapsedDays, daysInMonth },
+      summary: { unusualCategoryCount: unusual.length, categoriesAnalyzed: opportunities.length, estimatedMonthlySavingsIfCut10Percent: Math.round(potentialSavings) },
+      unusualSpending: unusual, opportunities, recommendations,
+      dataQuality: { transactionCount: vnd.length, truncated: transactions.length === 5000, baselineMonths: 3 },
+      disclaimer: 'Phân tích theo quy tắc từ giao dịch VND đã ghi nhận. Mức tiết kiệm là kịch bản giả định giảm 10% chi tiêu dự phóng, không phải khoản tiền chắc chắn tiết kiệm được. Hãy kiểm tra giao dịch và nhu cầu thiết yếu trước khi điều chỉnh.'
+    });
+  } catch (error) { next(error); }
+});
+
 router.post('/agent/simulate', async (req, res, next) => {
   try {
     const input = z.object({
