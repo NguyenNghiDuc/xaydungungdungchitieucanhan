@@ -29,6 +29,9 @@ export default function AIChat() {
   const [scenarioMonths, setScenarioMonths] = useState(3);
   const [scenario, setScenario] = useState(null);
   const [scenarioLoading, setScenarioLoading] = useState(false);
+  const [weeklyPlan, setWeeklyPlan] = useState(null);
+  const [weeklyPlanError, setWeeklyPlanError] = useState('');
+  const [weeklyPlanLoading, setWeeklyPlanLoading] = useState(false);
   const end = useRef(null);
 
   const loadConversations = useCallback(async () => {
@@ -43,6 +46,7 @@ export default function AIChat() {
     api.get('/ai/status').then(({ data }) => setAiAvailable(data.available)).catch(() => setAiAvailable(false));
     loadConversations();
     api.get('/ai/agent/insights').then(({ data }) => setAgentInsights(data)).catch((error) => setAgentError(error.response?.data?.message || 'Không thể tải cảnh báo AI'));
+    api.get('/ai/agent/weekly-plan').then(({ data }) => setWeeklyPlan(data)).catch((error) => setWeeklyPlanError(error.response?.data?.message || 'Không thể tạo kế hoạch tuần'));
   }, [loadConversations]);
 
   useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [messages]);
@@ -89,6 +93,16 @@ export default function AIChat() {
       setConversations((items) => items.filter((item) => item.id !== id));
       if (conversationId === id) newConversation();
     } catch { setPageError('Không thể xóa cuộc trò chuyện.'); }
+  };
+
+  const refreshWeeklyPlan = async () => {
+    setWeeklyPlanLoading(true); setWeeklyPlanError('');
+    try {
+      const { data } = await api.get('/ai/agent/weekly-plan');
+      setWeeklyPlan(data);
+    } catch (error) {
+      setWeeklyPlanError(error.response?.data?.message || 'Không thể cập nhật kế hoạch tuần.');
+    } finally { setWeeklyPlanLoading(false); }
   };
 
   const simulateScenario = async () => {
@@ -145,6 +159,36 @@ export default function AIChat() {
 
       <div className="space-y-5">
         <div className="card"><h2 className="flex items-center gap-2 font-bold"><TrendingUp size={18}/>Phân tích & dự báo</h2>{analysis ? <div className="mt-4 space-y-3 text-sm"><div className="rounded-xl bg-emerald-50 p-3"><p className="text-slate-500">Chi tiêu trung bình/tháng</p><p className="mt-1 font-bold text-emerald-700">{money(analysis.averageMonthlyExpense)}</p></div><div className="rounded-xl bg-blue-50 p-3"><p className="text-slate-500">Dự báo tháng tới</p><p className="mt-1 font-bold text-blue-700">{money(analysis.forecastNextMonth)}</p></div>{analysis.budgetWarnings.length > 0 && <p className="rounded-xl bg-red-50 p-3 text-red-600">{analysis.budgetWarnings.length} danh mục đã sử dụng ít nhất 80% ngân sách</p>}</div> : analysisError ? <p className="mt-4 text-sm text-red-600">{analysisError}</p> : <p className="mt-4 text-sm text-slate-400">Đang phân tích...</p>}</div>
+        <div className="card">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-bold"><TrendingUp size={18}/>Kế hoạch tài chính 7 ngày</h2>
+            <button type="button" onClick={refreshWeeklyPlan} disabled={weeklyPlanLoading} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" title="Cập nhật kế hoạch"><RefreshCw size={16}/></button>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">Hạn mức được tính từ chi tiêu 3 tháng hoàn chỉnh, ngân sách hiện tại và số tiền cần dành cho mục tiêu tiết kiệm.</p>
+          {weeklyPlanError ? <p className="mt-3 text-xs text-red-600">{weeklyPlanError}</p> : weeklyPlan ? <div className="mt-3 space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl bg-emerald-50 p-3"><p className="text-[11px] text-slate-500">Hạn mức/ngày</p><p className="mt-1 font-bold text-emerald-700">{weeklyPlan.plan.dailySpendingLimit === null ? 'Chưa đủ dữ liệu' : money(weeklyPlan.plan.dailySpendingLimit)}</p></div>
+              <div className="rounded-xl bg-blue-50 p-3"><p className="text-[11px] text-slate-500">Hạn mức/tuần</p><p className="mt-1 font-bold text-blue-700">{weeklyPlan.plan.weeklySpendingLimit === null ? 'Chưa đủ dữ liệu' : money(weeklyPlan.plan.weeklySpendingLimit)}</p></div>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-3 text-xs">
+              <div className="flex justify-between gap-2"><span>Đã chi trong tuần</span><strong>{money(weeklyPlan.progress.actualSpending)}</strong></div>
+              <div className="mt-1 flex justify-between gap-2"><span>Còn lại theo kế hoạch</span><strong className={weeklyPlan.progress.remainingWeeklyAllowance < 0 ? 'text-red-600' : 'text-emerald-700'}>{weeklyPlan.progress.remainingWeeklyAllowance === null ? '—' : money(weeklyPlan.progress.remainingWeeklyAllowance)}</strong></div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-emerald-500" style={{ width: weeklyPlan.plan.weeklySpendingLimit > 0 ? Math.min(100, weeklyPlan.progress.actualSpending / weeklyPlan.plan.weeklySpendingLimit * 100) + '%' : '0%' }}/></div>
+            </div>
+            <div className="space-y-1">
+              {weeklyPlan.days.map((day) => <div key={day.date} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2 text-xs">
+                <span className="w-16 font-medium">{day.label}</span>
+                <span className="min-w-0 flex-1 text-right text-slate-500">{day.actualExpense ? 'Đã chi ' + money(day.actualExpense) : 'Chưa ghi nhận chi tiêu'}</span>
+                <span className={day.status === 'over' ? 'font-semibold text-red-600' : 'font-semibold text-emerald-700'}>{day.status === 'over' ? 'Vượt' : day.status === 'insufficient_data' ? '—' : 'Ổn'}</span>
+              </div>)}
+            </div>
+            <div className="space-y-1 text-xs text-slate-600">
+              {weeklyPlan.recommendations.map((item, index) => <p key={index}>• {item}</p>)}
+            </div>
+            <p className="text-[10px] leading-4 text-slate-400">{weeklyPlan.disclaimer}</p>
+            {weeklyPlan.dataQuality.truncated && <p className="text-[10px] text-amber-600">Dữ liệu đã chạm giới hạn truy vấn.</p>}
+          </div> : <p className="mt-3 text-xs text-slate-400">Đang lập kế hoạch…</p>}
+        </div>
         <div className="card">
           <h2 className="flex items-center gap-2 font-bold"><Sparkles size={18}/>AI Agent chủ động</h2>
           <p className="mt-2 text-xs text-slate-500">Tự rà soát dữ liệu đã ghi nhận để tìm dấu hiệu cần chú ý. AI không tự sửa hoặc xóa giao dịch.</p>
