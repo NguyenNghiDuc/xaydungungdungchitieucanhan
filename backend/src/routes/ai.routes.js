@@ -368,6 +368,124 @@ router.get('/agent/savings-opportunities', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get('/agent/monthly-budget-plan', async (req, res, next) => {
+  try {
+    const now = new Date();
+    const monthStart = monthStartUtc(now);
+    const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const historyStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1));
+    const [transactions, categories, goals, existingBudgets] = await Promise.all([
+      prisma.transaction.findMany({
+        where: { userId: req.userId, date: { gte: historyStart, lt: monthStart } },
+        include: { category: { select: { id: true, name: true } }, wallet: { select: { currency: true } } },
+        orderBy: { date: 'desc' }, take: 5000
+      }),
+      prisma.category.findMany({ where: { userId: req.userId, type: 'expense' }, select: { id: true, name: true } }),
+      prisma.savingGoal.findMany({
+        where: { userId: req.userId, status: 'active' },
+        select: { targetAmount: true, savedAmount: true, deadline: true }
+      }),
+      prisma.budget.findMany({
+        where: { userId: req.userId, period: 'monthly', startDate: { gte: monthStart, lt: nextMonth } },
+        select: { id: true, categoryId: true, amount: true }
+      })
+    ]);
+    const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
+    const monthlyIncome = vnd.filter((item) => item.type === 'income')
+      .reduce((sum, item) => sum + Number(item.amount), 0) / 3;
+    const monthlyExpense = vnd.filter((item) => item.type === 'expense')
+      .reduce((sum, item) => sum + Number(item.amount), 0) / 3;
+    const monthlyGoalReserve = goals.reduce((sum, goal) => {
+      if (!goal.deadline || new Date(goal.deadline) <= now) return sum;
+      const remaining = Math.max(0, Number(goal.targetAmount) - Number(goal.savedAmount));
+      const days = Math.max(1, Math.ceil((new Date(goal.deadline) - now) / 86400000));
+      return sum + remaining / days * 30;
+    }, 0);
+    const byCategory = new Map();
+    for (const item of vnd.filter((row) => row.type === 'expense' && row.categoryId)) {
+      byCategory.set(item.categoryId, (byCategory.get(item.categoryId) || 0) + Number(item.amount));
+    }
+    const rows = categories.map((category) => ({
+      categoryId: category.id, category: category.name,
+      averageMonthlySpend: (byCategory.get(category.id) || 0) / 3
+    })).filter((item) => item.averageMonthlySpend > 0);
+    const historicalTotal = rows.reduce((sum, item) => sum + item.averageMonthlySpend, 0);
+    const hasIncomeHistory = monthlyIncome > 0;
+    const availableForExpenses = hasIncomeHistory
+      ? Math.max(0, monthlyIncome - monthlyGoalReserve) : monthlyExpense;
+    const totalRecommended = Math.min(historicalTotal, availableForExpenses);
+    const scale = historicalTotal > 0 ? totalRecommended / historicalTotal : 0;
+    const suggestions = rows.map((item) => {
+      const recommendedAmount = Math.round(item.averageMonthlySpend * scale);
+      const existing = existingBudgets.find((budget) => budget.categoryId === item.categoryId);
+      return {
+        categoryId: item.categoryId, category: item.category,
+        averageMonthlySpend: Math.round(item.averageMonthlySpend),
+        recommendedAmount, existingBudgetId: existing?.id || null,
+        existingBudgetAmount: existing ? Number(existing.amount) : null,
+        difference: existing ? Math.round(recommendedAmount - Number(existing.amount)) : null
+      };
+    }).sort((a, b) => b.recommendedAmount - a.recommendedAmount);
+    res.json({
+      generatedAt: now, currency: 'VND',
+      period: { startDate: monthStart, endDate: new Date(nextMonth.getTime() - 1) },
+      summary: {
+        averageMonthlyIncome: Math.round(monthlyIncome),
+        averageMonthlyExpense: Math.round(monthlyExpense),
+        monthlyGoalReserve: Math.round(monthlyGoalReserve),
+        recommendedTotal: Math.round(totalRecommended),
+        historicalTotal: Math.round(historicalTotal),
+        usesIncomeBasedLimit: hasIncomeHistory
+      },
+      suggestions,
+      dataQuality: { transactionCount: vnd.length, completeMonths: 3, truncated: transactions.length === 5000 },
+      disclaimer: hasIncomeHistory
+        ? 'Đề xuất phân bổ dựa trên trung bình 3 tháng hoàn chỉnh, thu nhập VND và khoản cần dành cho mục tiêu tiết kiệm. Đây là gợi ý, hãy điều chỉnh theo chi phí thiết yếu thực tế.'
+        : 'Chưa có dữ liệu thu nhập VND đủ để đặt giới hạn theo khả năng chi trả. Đề xuất chỉ dựa trên lịch sử chi tiêu, không phải ngân sách an toàn đã xác nhận.'
+    });
+  } catch (error) { next(error); }
+});
+
+router.post('/agent/monthly-budget-plan/apply', async (req, res, next) => {
+  try {
+    const input = z.object({
+      budgets: z.array(z.object({
+        categoryId: z.string().min(1),
+        amount: z.number().finite().positive().max(9_999_999_999_999.99)
+      }).strict()).min(1).max(50)
+    }).strict().parse(req.body);
+    const ids = input.budgets.map((item) => item.categoryId);
+    if (new Set(ids).size !== ids.length) return res.status(400).json({ message: 'Danh mục ngân sách bị trùng.' });
+    const categories = await prisma.category.findMany({
+      where: { id: { in: ids }, userId: req.userId, type: 'expense' },
+      select: { id: true }
+    });
+    if (categories.length !== ids.length) return res.status(400).json({ message: 'Có danh mục không hợp lệ hoặc không thuộc tài khoản của bạn.' });
+    const now = new Date();
+    const startDate = monthStartUtc(now);
+    const endDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - 1);
+    const results = await prisma.$transaction(async (tx) => {
+      const saved = [];
+      for (const item of input.budgets) {
+        const existing = await tx.budget.findFirst({
+          where: { userId: req.userId, categoryId: item.categoryId, period: 'monthly',
+            startDate: { gte: startDate, lte: endDate } },
+          orderBy: { createdAt: 'desc' }
+        });
+        const budget = existing
+          ? await tx.budget.update({ where: { id: existing.id }, data: { amount: item.amount } })
+          : await tx.budget.create({ data: {
+              userId: req.userId, categoryId: item.categoryId, amount: item.amount,
+              period: 'monthly', startDate, endDate
+            } });
+        saved.push(budget);
+      }
+      return saved;
+    });
+    res.json({ applied: results.length, budgets: serialize(results) });
+  } catch (error) { next(error); }
+});
+
 router.post('/agent/simulate', async (req, res, next) => {
   try {
     const input = z.object({
