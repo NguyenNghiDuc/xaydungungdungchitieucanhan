@@ -146,7 +146,7 @@ export default function AIChat() {
     const budgets = monthlyBudgetPlan.suggestions.filter((item) => Number(item.recommendedAmount) > 0).map((item) => ({ categoryId: item.categoryId, amount: Number(item.recommendedAmount) }));
     if (!budgets.length) { setMonthlyBudgetError('Cần ít nhất một ngân sách lớn hơn 0.'); return; }
     setMonthlyBudgetApplying(true); setMonthlyBudgetError(''); setMonthlyBudgetResult('');
-    try { const { data } = await api.post('/ai/agent/monthly-budget-plan/apply', { budgets }); setMonthlyBudgetResult('Đã áp dụng ' + data.applied + ' ngân sách cho tháng này.'); await refreshMonthlyBudgetPlan(); }
+    try { const { data } = await api.post('/ai/agent/monthly-budget-plan/apply', { budgets }); await refreshMonthlyBudgetPlan(); setMonthlyBudgetResult('Đã áp dụng ' + data.applied + ' ngân sách cho tháng này.'); }
     catch (error) { setMonthlyBudgetError(error.response?.data?.message || 'Không thể áp dụng ngân sách.'); }
     finally { setMonthlyBudgetApplying(false); }
   };
