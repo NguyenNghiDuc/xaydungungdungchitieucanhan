@@ -99,6 +99,22 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.ok(activeSessions.data.some((session) => session.current));
   assert.equal(login.data.user.id, userAId);
 
+  const revokeOthers = await request('/auth/sessions/revoke-others', {
+    token: tokenA, method: 'POST'
+  });
+  assert.equal(revokeOthers.response.status, 200);
+  assert.ok(revokeOthers.data.revokedSessions >= 1);
+  const sessionsAfterRevoke = await request('/auth/sessions', { token: tokenA });
+  assert.equal(sessionsAfterRevoke.response.status, 200);
+  assert.equal(sessionsAfterRevoke.data.length, 1);
+  assert.equal(sessionsAfterRevoke.data[0].current, true);
+  const revokedDeviceRefresh = await request('/auth/refresh', {
+    method: 'POST', body: { refreshToken: login.data.refreshToken }
+  });
+  assert.equal(revokedDeviceRefresh.response.status, 401);
+  const securityAfterRevoke = await request('/auth/security/activity', { token: tokenA });
+  assert.ok(securityAfterRevoke.data.some((event) => event.action === 'security.sessions_revoked_others'));
+
   const refreshed = await request('/auth/refresh', {
     method: 'POST',
     body: { refreshToken: refreshTokenA }
