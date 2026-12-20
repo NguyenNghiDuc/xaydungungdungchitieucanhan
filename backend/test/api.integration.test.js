@@ -307,6 +307,16 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   const rejectedOcr = await request('/ai/ocr', { token: tokenA, method: 'POST', body: invalidOcrType });
   assert.equal(rejectedOcr.response.status, 400);
 
+  const aiConversation = await request('/ai/conversations', { token: tokenA, method: 'POST', body: { title: 'Kế hoạch tiết kiệm' } });
+  assert.equal(aiConversation.response.status, 201);
+  const aiConversationRead = await request(`/ai/conversations/${aiConversation.data.id}`, { token: tokenA });
+  assert.equal(aiConversationRead.response.status, 200);
+  assert.equal(aiConversationRead.data.title, 'Kế hoạch tiết kiệm');
+  const foreignAiConversation = await request(`/ai/conversations/${aiConversation.data.id}`, { token: tokenB });
+  assert.equal(foreignAiConversation.response.status, 404);
+  const aiConversationDelete = await request(`/ai/conversations/${aiConversation.data.id}`, { token: tokenA, method: 'DELETE' });
+  assert.equal(aiConversationDelete.response.status, 204);
+
   const aiStatus = await request('/ai/status', { token: tokenA });
   assert.equal(aiStatus.response.status, 200);
   const chat = await request('/ai/chat', { token: tokenA, method: 'POST', body: { message: 'Tóm tắt chi tiêu' } });
