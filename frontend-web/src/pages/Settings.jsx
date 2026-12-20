@@ -162,7 +162,7 @@ export default function Settings() {
             <p className="mt-1 text-xs text-slate-500">IP: {session.ipAddress || 'Không xác định'} · Đăng nhập: {new Date(session.createdAt).toLocaleString('vi-VN')}</p>
             <p className="mt-1 text-xs text-slate-400">Phiên hết hạn: {new Date(session.expiresAt).toLocaleString('vi-VN')}</p>
           </div>
-          <button onClick={() => revokeSession(session.id)} className="btn-secondary">{session.current ? 'Đăng xuất phiên này' : 'Thu hồi thiết bị'}</button>
+          {session.current ? <button onClick={() => logout()} className="btn-secondary">Đăng xuất</button> : <button onClick={() => revokeSession(session.id)} className="btn-secondary">Thu hồi thiết bị</button>}
         </div>)}
         {!sessions.length && <p className="py-3 text-sm text-slate-500">Không có phiên đăng nhập đang hoạt động.</p>}</div>
       </section>
