@@ -142,6 +142,8 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(createdTransaction.response.status, 201);
   transactionId = createdTransaction.data.id;
   assert.equal(Number(createdTransaction.data.wallet.balance), 900);
+  const lowBalanceAlerts = await request('/notifications', { token: tokenA });
+  assert.ok(lowBalanceAlerts.data.some((item) => item.kind === 'wallet' && item.title === 'Số dư ví sắp cạn'));
 
   const dashboard = await request('/dashboard', { token: tokenA });
   assert.equal(dashboard.response.status, 200);
