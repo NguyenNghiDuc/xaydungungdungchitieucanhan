@@ -20,7 +20,7 @@ export default function Notifications() {
     catch (failure) { setError(failure.response?.data?.message || 'Không thể xóa thông báo'); }
   };
   const unread = items.filter((item) => !item.readAt).length;
-  const kindLabel = { budget: 'Ngân sách', goal: 'Mục tiêu', debt: 'Khoản nợ', transaction: 'Giao dịch', recurring: 'Định kỳ', system: 'Hệ thống', wallet: 'Số dư ví', anomaly: 'Chi tiêu bất thường' };
+  const kindLabel = { budget: 'Ngân sách', goal: 'Mục tiêu', debt: 'Khoản nợ', transaction: 'Giao dịch', recurring: 'Định kỳ', system: 'Hệ thống', wallet: 'Số dư ví', anomaly: 'Chi tiêu bất thường', weekly: 'Tài chính tuần', daily: 'Nhắc hằng ngày' };
   return <div className="mx-auto max-w-4xl">
     <div className="flex items-center justify-between"><div><p className="text-sm text-slate-500">{unread} thông báo chưa đọc</p><h1 className="mt-1 text-2xl font-bold">Thông báo</h1></div><button onClick={markAll} disabled={!unread} className="btn-secondary"><Check size={17}/>Đánh dấu đã đọc</button></div>
     {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
