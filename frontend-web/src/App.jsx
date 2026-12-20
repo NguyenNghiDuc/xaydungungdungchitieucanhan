@@ -18,6 +18,7 @@ import Assets from './pages/Assets';
 import ExpenseGroups from './pages/ExpenseGroups';
 import Calendar from './pages/Calendar';
 import Recurring from './pages/Recurring';
+import Transfers from './pages/Transfers';
 
 function Protected({ children }) {
   const { user, loading } = useAuth();
@@ -37,6 +38,7 @@ export default function App() {
       <Route path="/goals" element={<Goals />} />
       <Route path="/debts" element={<Debts />} />
       <Route path="/assets" element={<Assets />} />
+      <Route path="/transfers" element={<Transfers />} />
       <Route path="/groups" element={<ExpenseGroups />} />
       <Route path="/calendar" element={<Calendar />} />
       <Route path="/recurring" element={<Recurring />} />
