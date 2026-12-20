@@ -347,6 +347,24 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(isolatedSavingsAnalysis.response.status, 200);
   assert.ok(Array.isArray(isolatedSavingsAnalysis.data.recommendations));
 
+  const monthlyBudgetPlan = await request('/ai/agent/monthly-budget-plan', { token: tokenA });
+  assert.equal(monthlyBudgetPlan.response.status, 200);
+  assert.equal(monthlyBudgetPlan.data.currency, 'VND');
+  assert.ok(Array.isArray(monthlyBudgetPlan.data.suggestions));
+  const appliedMonthlyBudgets = await request('/ai/agent/monthly-budget-plan/apply', {
+    token: tokenA, method: 'POST',
+    body: { budgets: [{ categoryId: expenseCategory.id, amount: 250000 }] }
+  });
+  assert.equal(appliedMonthlyBudgets.response.status, 200);
+  assert.equal(appliedMonthlyBudgets.data.applied, 1);
+  const ownBudgetsAfterApply = await request('/budgets', { token: tokenA });
+  assert.ok(ownBudgetsAfterApply.data.some((item) => item.categoryId === expenseCategory.id && Number(item.amount) === 250000));
+  const foreignMonthlyBudget = await request('/ai/agent/monthly-budget-plan/apply', {
+    token: tokenA, method: 'POST',
+    body: { budgets: [{ categoryId: categoriesB.data[0].id, amount: 100000 }] }
+  });
+  assert.equal(foreignMonthlyBudget.response.status, 400);
+
   const weeklyPlan = await request('/ai/agent/weekly-plan', { token: tokenA });
   assert.equal(weeklyPlan.response.status, 200);
   assert.equal(weeklyPlan.data.currency, 'VND');
