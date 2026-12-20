@@ -374,6 +374,35 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(fraudDetection.data.periodDays, 90);
   assert.ok(Array.isArray(fraudDetection.data.signals));
   assert.equal(typeof fraudDetection.data.summary.possibleDuplicates, 'number');
+  const seededRiskAlert = await prisma.riskAlert.create({
+    data: {
+      userId: userAId, fingerprint: 'integration-risk-alert-' + suffix,
+      type: 'possible_duplicate', severity: 'high',
+      title: 'Cảnh báo giao dịch trùng kiểm thử',
+      detail: 'Hai giao dịch giống nhau cần xác minh.',
+      recommendation: 'Đối chiếu lịch sử ngân hàng.',
+      confidence: 0.85, transactions: [{ id: transactionId, amount: 120000 }]
+    }
+  });
+  const riskAlertCenter = await request('/ai/agent/fraud-alerts', { token: tokenA });
+  assert.equal(riskAlertCenter.response.status, 200);
+  assert.ok(riskAlertCenter.data.summary.pending >= 1);
+  assert.ok(riskAlertCenter.data.alerts.some((item) => item.id === seededRiskAlert.id));
+  const reviewedRiskAlert = await request('/ai/agent/fraud-alerts/' + seededRiskAlert.id + '/review', {
+    token: tokenA, method: 'PATCH', body: { status: 'false_positive', note: 'Đã đối chiếu, hai khoản khác nhau.' }
+  });
+  assert.equal(reviewedRiskAlert.response.status, 200);
+  assert.equal(reviewedRiskAlert.data.status, 'false_positive');
+  const riskAlertSummaryAfterReview = await request('/ai/agent/fraud-alerts', { token: tokenA });
+  assert.ok(riskAlertSummaryAfterReview.data.summary.falsePositive >= 1);
+  const foreignRiskAlertReview = await request('/ai/agent/fraud-alerts/' + seededRiskAlert.id + '/review', {
+    token: tokenB, method: 'PATCH', body: { status: 'safe' }
+  });
+  assert.equal(foreignRiskAlertReview.response.status, 404);
+  const invalidRiskAlertReview = await request('/ai/agent/fraud-alerts/' + seededRiskAlert.id + '/review', {
+    token: tokenA, method: 'PATCH', body: { status: 'delete' }
+  });
+  assert.equal(invalidRiskAlertReview.response.status, 400);
   const isolatedFraudDetection = await request('/ai/agent/fraud-detection', { token: tokenB });
   assert.equal(isolatedFraudDetection.response.status, 200);
   assert.equal(isolatedFraudDetection.data.summary.transactionsAnalyzed, 0);
