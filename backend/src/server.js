@@ -1,6 +1,6 @@
 import app from './app.js';
 import { prisma } from './config/prisma.js';
-import { runDebtReminders, runDueRecurringTransactions } from './services/recurring.service.js';
+import { runDebtReminders, runDueRecurringTransactions, runGoalReminders } from './services/recurring.service.js';
 
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL must be configured');
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -23,7 +23,7 @@ const scheduler = setInterval(async () => {
   }
 }, 60_000);
 scheduler.unref();
-runDueRecurringTransactions().catch((error) => console.error('Initial recurring job failed', error));
+runDueRecurringTransactions().catch((error) => console.error('Initial recurring job failed', error));\nrunGoalReminders().catch((error) => console.error('Initial goal reminder job failed', error));
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
