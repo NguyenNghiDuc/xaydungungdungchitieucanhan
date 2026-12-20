@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma.js';
-import { createNotification, notifyBudgetThresholds } from './notification.service.js';
+import { createNotification, notifyBudgetThresholds, notifyLowWalletBalance } from './notification.service.js';
 
 export function nextOccurrence(date, frequency) {
   const next = new Date(date);
@@ -60,6 +60,7 @@ export async function runDueRecurringTransactions(now = new Date()) {
           where: { id: current.walletId },
           data: { balance: { increment: current.type === 'income' ? current.amount : current.amount.negated() } }
         });
+        await notifyLowWalletBalance(tx, { userId: current.userId, walletId: current.walletId, now });
         const run = await tx.recurringRun.create({
           data: { recurringId: current.id, scheduledFor, transactionId: transaction.id }
         });
