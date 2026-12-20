@@ -15,7 +15,8 @@ Base URL local: `http://localhost:4000/api`. Ngoại trừ health check và đă
 | PUT | `/auth/me` | Cập nhật tên |
 | POST | `/auth/me/avatar` | Tải avatar (multipart `avatar`, tối đa 5 MB) |
 | GET | `/auth/sessions` | Liệt kê phiên chưa thu hồi, thiết bị, IP và thời hạn |
-| GET | `/auth/security/activity` | 30 sự kiện đăng nhập gần nhất và cảnh báo thiết bị mới |
+| GET | `/auth/security/activity` | 30 sự kiện đăng nhập gần nhất, bao gồm đăng nhập thất bại, thiết bị/IP mới |
+| GET | `/auth/security/risk` | Tổng hợp lần đăng nhập sai 24 giờ, số IP thử sai và đăng nhập lạ 30 ngày |
 | DELETE | `/auth/sessions/:id` | Thu hồi phiên |
 | POST | `/auth/email/otp/request` | Yêu cầu OTP xác thực email |
 | POST | `/auth/email/otp/verify` | Xác minh OTP 6 chữ số |
@@ -24,7 +25,7 @@ Base URL local: `http://localhost:4000/api`. Ngoại trừ health check và đă
 | PUT | `/auth/password` | Đổi mật khẩu |
 | DELETE | `/auth/me` | Xóa tài khoản sau khi xác nhận mật khẩu |
 
-Khi đăng nhập, SafeSpend so sánh User-Agent với tối đa 30 phiên hoạt động gần nhất. Nếu đã có phiên trước đó nhưng User-Agent chưa từng xuất hiện, hệ thống ghi AuditLog và tạo thông báo bảo mật (kèm push nếu thiết bị đã đăng ký). Đây là heuristic theo User-Agent, không phải nhận dạng thiết bị tuyệt đối; IP chỉ được ghi nhận để tham khảo vì có thể thay đổi theo mạng. Người dùng có thể xem lịch sử và thu hồi phiên khác trong trang Cài đặt.\n\nTrong development, OTP được ghi ở log backend nếu chưa cấu hình SMTP; production cần cấu hình `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASSWORD` và `MAIL_FROM`.
+Khi đăng nhập, SafeSpend so sánh User-Agent và IP với tối đa 30 phiên hoạt động gần nhất. Nếu phát hiện thiết bị hoặc IP chưa từng ghi nhận, hệ thống ghi AuditLog và tạo thông báo bảo mật (kèm push nếu thiết bị đã đăng ký). Các lần nhập sai mật khẩu với email tài khoản đã tồn tại cũng được ghi nhận; từ lần thứ 5 trong 15 phút, hệ thống gửi cảnh báo. `/auth/security/risk` tổng hợp các tín hiệu này. Đây là heuristic, không phải kết luận tài khoản bị xâm nhập; IP có thể thay đổi theo mạng và cảnh báo có thể có false positive. Người dùng có thể xem lịch sử và thu hồi phiên khác trong trang Cài đặt.\n\nTrong development, OTP được ghi ở log backend nếu chưa cấu hình SMTP; production cần cấu hình `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASSWORD` và `MAIL_FROM`.
 
 ## Financial workspace
 
