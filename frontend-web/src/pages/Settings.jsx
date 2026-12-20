@@ -201,8 +201,10 @@ export default function Settings() {
         <p className="mt-1 text-xs text-slate-500">SafeSpend ghi nhận lần đăng nhập, thiết bị/IP mới và các lần nhập sai mật khẩu. IP có thể thay đổi theo mạng; cảnh báo là tín hiệu cần kiểm tra, không phải kết luận bị xâm nhập.</p>
         {securityRisk && <div className={`mt-3 rounded-xl p-3 text-sm ${securityRisk.highRisk ? 'bg-amber-50 text-amber-800' : 'bg-slate-50 text-slate-700'}`}>
           <p className="font-semibold">{securityRisk.highRisk ? 'Cần kiểm tra bảo mật' : 'Tổng quan rủi ro đăng nhập'}</p>
-          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3"><div><strong>{securityRisk.failedAttempts24h}</strong><p className="text-xs">Lần nhập sai / 24h</p></div><div><strong>{securityRisk.distinctFailureIps24h}</strong><p className="text-xs">IP nhập sai</p></div><div><strong>{securityRisk.unfamiliarLogins30d}</strong><p className="text-xs">Đăng nhập lạ / 30 ngày</p></div></div>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3"><div><strong>{securityRisk.failedAttempts24h}</strong><p className="text-xs">Lần nhập sai / 24h</p></div><div><strong>{securityRisk.distinctFailureIps24h}</strong><p className="text-xs">IP nhập sai</p></div><div><strong>{securityRisk.unfamiliarLogins30d}</strong><p className="text-xs">Thiết bị/IP lạ / 30 ngày</p></div><div><strong>{securityRisk.unusualTimeEvents30d || 0}</strong><p className="text-xs">Khung giờ lạ / 30 ngày</p></div></div>
+          {securityRisk.unusualLoginTime && <p className="mt-2 rounded-lg bg-amber-100 p-2 text-xs font-medium">Lượt đăng nhập gần nhất lúc {String(securityRisk.latestLoginHourUtc).padStart(2, '0')}:00 UTC chưa có trong lịch sử 90 ngày.</p>}
           <p className="mt-2 text-xs">{securityRisk.message}</p>
+          <p className="mt-1 text-[11px] text-slate-500">Phân tích giờ dùng UTC và cần tối thiểu 5 lần đăng nhập trước; không tự khóa tài khoản.</p>
         </div>}
         <div className="mt-3 divide-y">
           {securityActivity.length ? securityActivity.map((event) => <div key={event.id} className="py-3 text-sm">
