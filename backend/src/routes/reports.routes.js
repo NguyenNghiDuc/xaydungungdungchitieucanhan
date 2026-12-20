@@ -97,6 +97,69 @@ async function reportData(userId, from, to) {
   });
 }
 
+
+
+router.get('/spending-anomalies', async (req, res, next) => {
+  try {
+    const now = new Date();
+    const currentStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const previousStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1));
+    const currentRows = await prisma.transaction.groupBy({
+      by: ['categoryId'],
+      where: { userId: req.userId, type: 'expense', date: { gte: currentStart, lt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)) }, categoryId: { not: null } },
+      _sum: { amount: true }
+    });
+    const previousRows = await prisma.transaction.groupBy({
+      by: ['categoryId'],
+      where: { userId: req.userId, type: 'expense', date: { gte: previousStart, lt: currentStart }, categoryId: { not: null } },
+      _sum: { amount: true }
+    });
+    const previousMap = new Map(previousRows.map((row) => [row.categoryId, Number(row._sum.amount || 0) / 3]));
+    const ids = [...new Set([...currentRows, ...previousRows].map((row) => row.categoryId).filter(Boolean))];
+    const categories = ids.length ? await prisma.category.findMany({ where: { userId: req.userId, id: { in: ids } }, select: { id: true, name: true, color: true } }) : [];
+    const categoryMap = new Map(categories.map((category) => [category.id, category]));
+    const anomalies = currentRows.map((row) => {
+      const spent = Number(row._sum.amount || 0);
+      const average = previousMap.get(row.categoryId) || 0;
+      return { categoryId: row.categoryId, name: categoryMap.get(row.categoryId)?.name || 'Khác', color: categoryMap.get(row.categoryId)?.color || '#94a3b8', spent, previousMonthlyAverage: average, increasePercent: average > 0 ? Math.round((spent / average - 1) * 100) : null };
+    }).filter((row) => row.spent >= 100000 && row.previousMonthlyAverage > 0 && row.spent >= row.previousMonthlyAverage * 1.5)
+      .sort((a, b) => b.spent / b.previousMonthlyAverage - a.spent / a.previousMonthlyAverage);
+    res.json({ anomalies, baselineMonths: 3, generatedAt: now.toISOString() });
+  } catch (error) { next(error); }
+});
+
+router.get('/monthly-comparison', async (req, res, next) => {
+  try {
+    const { months } = z.object({
+      months: z.coerce.number().int().min(2).max(24).default(6)
+    }).parse(req.query);
+    const now = new Date();
+    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months + 1, 1));
+    const rows = await groupedTimeline(req.userId, start, end, '%Y-%m');
+    const totals = new Map();
+    for (const row of rows) {
+      const current = totals.get(row.period) || { period: row.period, income: 0, expense: 0 };
+      current[row.type] = row.amount;
+      totals.set(row.period, current);
+    }
+    const result = [];
+    for (let offset = 0; offset < months; offset += 1) {
+      const date = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + offset, 1));
+      const period = date.toISOString().slice(0, 7);
+      const current = totals.get(period) || { period, income: 0, expense: 0 };
+      const previous = result[result.length - 1];
+      result.push({
+        ...current,
+        remaining: current.income - current.expense,
+        incomeChange: previous ? (previous.income === 0 ? (current.income > 0 ? 100 : 0) : Math.round((current.income - previous.income) / previous.income * 1000) / 10) : null,
+        expenseChange: previous ? (previous.expense === 0 ? (current.expense > 0 ? 100 : 0) : Math.round((current.expense - previous.expense) / previous.expense * 1000) / 10) : null
+      });
+    }
+    res.json({ months: result, generatedAt: now.toISOString() });
+  } catch (error) { next(error); }
+});
+
 router.get('/summary', async (req, res, next) => {
   try {
     const { from, to } = readDateRange(req.query);
