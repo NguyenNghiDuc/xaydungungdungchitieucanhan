@@ -104,6 +104,10 @@ jobs:
           DATABASE_URL: mysql://root:root@127.0.0.1:3306/safespend
           SHADOW_DATABASE_URL: mysql://root:root@127.0.0.1:3306/safespend_shadow
           JWT_SECRET: ci-only-secret-with-at-least-32-characters
+          NODE_ENV: test
           PORT: 4000
           TEST_API_URL: http://127.0.0.1:4000/api
         run: npm test
+      - name: Print API logs on failure
+        if: failure()
+        run: cat /tmp/safespend-api.log || true
