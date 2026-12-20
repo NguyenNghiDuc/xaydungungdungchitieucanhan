@@ -31,7 +31,8 @@ Các endpoint có thao tác tạo/sửa/xóa dùng JSON và kiểm tra input b�
 
 | Method | Path | Mô tả |
 |---|---|---|
-| GET | `/dashboard` | Số dư, thu/chi và dữ liệu dashboard |\n| GET | `/forecast` | Dự báo số dư cuối tháng theo trung bình 3 tháng hoàn chỉnh trước đó |\n| GET | `/cashflow?days=30` | Dòng tiền 1–90 ngày tới từ giao dịch định kỳ và công nợ đến hạn |
+| GET | `/dashboard` | Số dư, thu/chi và dữ liệu dashboard |\n| GET | `/forecast` | Dự báo số dư cuối tháng theo trung bình 3 tháng hoàn chỉnh trước đó |
+| GET | `/cashflow?days=30` | Dòng tiền 1–90 ngày tới từ giao dịch định kỳ và công nợ đến hạn |
 | GET, POST | `/wallets` | Danh sách/tạo ví |
 | PUT, DELETE | `/wallets/:id` | Sửa/xóa ví |
 | POST | `/wallets/transfers` | Chuyển tiền giữa hai ví |
