@@ -22,6 +22,13 @@ export default function AIChat() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [sending, setSending] = useState(false);
   const [pageError, setPageError] = useState('');
+  const [agentInsights, setAgentInsights] = useState(null);
+  const [agentError, setAgentError] = useState('');
+  const [incomeChange, setIncomeChange] = useState(0);
+  const [expenseChange, setExpenseChange] = useState(0);
+  const [scenarioMonths, setScenarioMonths] = useState(3);
+  const [scenario, setScenario] = useState(null);
+  const [scenarioLoading, setScenarioLoading] = useState(false);
   const end = useRef(null);
 
   const loadConversations = useCallback(async () => {
@@ -35,6 +42,7 @@ export default function AIChat() {
     api.get('/ai/analysis').then(({ data }) => setAnalysis(data)).catch((error) => setAnalysisError(error.response?.data?.message || 'Không thể tải phân tích'));
     api.get('/ai/status').then(({ data }) => setAiAvailable(data.available)).catch(() => setAiAvailable(false));
     loadConversations();
+    api.get('/ai/agent/insights').then(({ data }) => setAgentInsights(data)).catch((error) => setAgentError(error.response?.data?.message || 'Không thể tải cảnh báo AI'));
   }, [loadConversations]);
 
   useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [messages]);
@@ -83,6 +91,20 @@ export default function AIChat() {
     } catch { setPageError('Không thể xóa cuộc trò chuyện.'); }
   };
 
+  const simulateScenario = async () => {
+    setScenarioLoading(true);
+    try {
+      const { data } = await api.post('/ai/agent/simulate', {
+        incomeChangePercent: Number(incomeChange),
+        expenseChangePercent: Number(expenseChange),
+        months: Number(scenarioMonths)
+      });
+      setScenario(data);
+    } catch (error) {
+      setPageError(error.response?.data?.message || 'Không thể mô phỏng kịch bản.');
+    } finally { setScenarioLoading(false); }
+  };
+
   const scan = async (event) => {
     const file = event.target.files?.[0]; if (!file) return;
     if (file.size > 10 * 1024 * 1024) { setOcr('Ảnh không được vượt quá 10MB'); event.target.value = ''; return; }
@@ -123,6 +145,37 @@ export default function AIChat() {
 
       <div className="space-y-5">
         <div className="card"><h2 className="flex items-center gap-2 font-bold"><TrendingUp size={18}/>Phân tích & dự báo</h2>{analysis ? <div className="mt-4 space-y-3 text-sm"><div className="rounded-xl bg-emerald-50 p-3"><p className="text-slate-500">Chi tiêu trung bình/tháng</p><p className="mt-1 font-bold text-emerald-700">{money(analysis.averageMonthlyExpense)}</p></div><div className="rounded-xl bg-blue-50 p-3"><p className="text-slate-500">Dự báo tháng tới</p><p className="mt-1 font-bold text-blue-700">{money(analysis.forecastNextMonth)}</p></div>{analysis.budgetWarnings.length > 0 && <p className="rounded-xl bg-red-50 p-3 text-red-600">{analysis.budgetWarnings.length} danh mục đã sử dụng ít nhất 80% ngân sách</p>}</div> : analysisError ? <p className="mt-4 text-sm text-red-600">{analysisError}</p> : <p className="mt-4 text-sm text-slate-400">Đang phân tích...</p>}</div>
+        <div className="card">
+          <h2 className="flex items-center gap-2 font-bold"><Sparkles size={18}/>AI Agent chủ động</h2>
+          <p className="mt-2 text-xs text-slate-500">Tự rà soát dữ liệu đã ghi nhận để tìm dấu hiệu cần chú ý. AI không tự sửa hoặc xóa giao dịch.</p>
+          {agentError ? <p className="mt-3 text-sm text-red-600">{agentError}</p> : agentInsights ? <div className="mt-3 space-y-2">
+            <div className="grid grid-cols-2 gap-2"><div className="rounded-xl bg-slate-50 p-2"><p className="text-[11px] text-slate-500">Số dư VND</p><p className="font-bold">{money(agentInsights.currentBalanceVnd)}</p></div><div className="rounded-xl bg-slate-50 p-2"><p className="text-[11px] text-slate-500">Nợ phải trả</p><p className="font-bold">{money(agentInsights.outstandingPayableDebt)}</p></div></div>
+            {agentInsights.insights.length ? agentInsights.insights.slice(0, 6).map((item) => <div key={item.id} className="rounded-xl border border-slate-100 p-3">
+              <p className="text-xs font-semibold">{item.type === 'critical' ? '🔴' : item.type === 'warning' ? '🟠' : '🔎'} {item.title}</p>
+              <p className="mt-1 text-xs text-slate-500">{item.detail}</p>
+              <p className="mt-2 text-xs text-emerald-700">{item.recommendation}</p>
+            </div>) : <p className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-700">Chưa phát hiện dấu hiệu cần chú ý từ dữ liệu hiện có.</p>}
+            {agentInsights.dataQuality?.truncated && <p className="text-[11px] text-amber-600">Dữ liệu phân tích đã chạm giới hạn truy vấn.</p>}
+          </div> : <p className="mt-3 text-xs text-slate-400">Đang rà soát dữ liệu…</p>}
+        </div>
+        <div className="card">
+          <h2 className="font-bold">Mô phỏng tài chính</h2>
+          <p className="mt-2 text-xs text-slate-500">Thử xem tài chính thay đổi thế nào nếu thu nhập hoặc chi tiêu thay đổi.</p>
+          <label className="mt-3 block text-xs font-medium text-slate-600">Thu nhập mỗi tháng thay đổi (%)</label>
+          <input type="number" min="-100" max="300" value={incomeChange} onChange={(event) => setIncomeChange(event.target.value)} className="input mt-1"/>
+          <label className="mt-3 block text-xs font-medium text-slate-600">Chi tiêu mỗi tháng thay đổi (%)</label>
+          <input type="number" min="-90" max="300" value={expenseChange} onChange={(event) => setExpenseChange(event.target.value)} className="input mt-1"/>
+          <label className="mt-3 block text-xs font-medium text-slate-600">Thời gian mô phỏng</label>
+          <select value={scenarioMonths} onChange={(event) => setScenarioMonths(event.target.value)} className="input mt-1"><option value={1}>1 tháng</option><option value={3}>3 tháng</option><option value={6}>6 tháng</option><option value={12}>12 tháng</option></select>
+          <button type="button" onClick={simulateScenario} disabled={scenarioLoading} className="btn-primary mt-3 w-full">{scenarioLoading ? 'Đang tính toán…' : 'Chạy mô phỏng'}</button>
+          {scenario && <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs">
+            <p className="font-semibold">Kết quả sau {scenarioMonths} tháng</p>
+            <p className="mt-2">Số dư dự kiến: <strong>{money(scenario.projectedBalance)}</strong></p>
+            <p>Thu chi ròng/tháng: <strong>{money(scenario.monthlyNet)}</strong></p>
+            <p className={scenario.risk === 'critical' ? 'mt-2 font-semibold text-red-600' : scenario.risk === 'warning' ? 'mt-2 font-semibold text-amber-600' : 'mt-2 font-semibold text-emerald-700'}>{scenario.risk === 'critical' ? 'Rủi ro: số dư dự kiến âm' : scenario.risk === 'warning' ? 'Cần chú ý: dòng tiền có thể không đủ cho mục tiêu tiết kiệm' : 'Dòng tiền dự kiến đang ổn định'}</p>
+            <p className="mt-2 text-slate-500">{scenario.disclaimer}</p>
+          </div>}
+        </div>
         <div className="card"><h2 className="flex items-center gap-2 font-bold"><Upload size={18}/>OCR hóa đơn</h2><p className="mt-2 text-sm text-slate-500">Tải ảnh hóa đơn để trích xuất nội dung.</p><label className="btn-secondary mt-4 w-full cursor-pointer"><Upload size={17}/>Chọn ảnh<input type="file" accept="image/*" className="hidden" onChange={scan}/></label>{ocr && <p className="mt-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">{ocr}</p>}</div>
         <div className="card"><h2 className="flex items-center gap-2 font-bold"><RefreshCw size={17}/>Gợi ý sử dụng</h2><p className="mt-2 text-xs leading-5 text-slate-500">Hãy ghi chép giao dịch thường xuyên để AI có dữ liệu phân tích tốt hơn. AI chỉ đưa ra gợi ý tham khảo, không tự động thực hiện giao dịch.</p></div>
       </div>
