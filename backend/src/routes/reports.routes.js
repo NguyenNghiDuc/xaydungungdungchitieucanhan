@@ -97,6 +97,39 @@ async function reportData(userId, from, to) {
   });
 }
 
+
+router.get('/monthly-comparison', async (req, res, next) => {
+  try {
+    const { months } = z.object({
+      months: z.coerce.number().int().min(2).max(24).default(6)
+    }).parse(req.query);
+    const now = new Date();
+    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months + 1, 1));
+    const rows = await groupedTimeline(req.userId, start, end, '%Y-%m');
+    const totals = new Map();
+    for (const row of rows) {
+      const current = totals.get(row.period) || { period: row.period, income: 0, expense: 0 };
+      current[row.type] = row.amount;
+      totals.set(row.period, current);
+    }
+    const result = [];
+    for (let offset = 0; offset < months; offset += 1) {
+      const date = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + offset, 1));
+      const period = date.toISOString().slice(0, 7);
+      const current = totals.get(period) || { period, income: 0, expense: 0 };
+      const previous = result[result.length - 1];
+      result.push({
+        ...current,
+        remaining: current.income - current.expense,
+        incomeChange: previous ? (previous.income === 0 ? (current.income > 0 ? 100 : 0) : Math.round((current.income - previous.income) / previous.income * 1000) / 10) : null,
+        expenseChange: previous ? (previous.expense === 0 ? (current.expense > 0 ? 100 : 0) : Math.round((current.expense - previous.expense) / previous.expense * 1000) / 10) : null
+      });
+    }
+    res.json({ months: result, generatedAt: now.toISOString() });
+  } catch (error) { next(error); }
+});
+
 router.get('/summary', async (req, res, next) => {
   try {
     const { from, to } = readDateRange(req.query);
