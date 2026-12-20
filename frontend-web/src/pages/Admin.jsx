@@ -49,7 +49,7 @@ export default function Admin() {
 
   const action = async (call, success) => {
     setError(''); setMessage('');
-    try { await call(); setMessage(success); await Promise.all([loadDashboard(), loadUsers(), loadLogs()]); }
+    try { await call(); setMessage(success); await Promise.all([loadDashboard(), loadUsers(), loadLogs(), ...(detail?.id ? [openDetail(detail.id)] : [])]); }
     catch (failure) { setError(failure.response?.data?.message || 'Thao tác thất bại'); }
   };
   const openDetail = async (id) => {
