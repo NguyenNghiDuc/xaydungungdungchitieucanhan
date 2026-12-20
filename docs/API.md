@@ -141,3 +141,8 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Payable debts are projected as outflows; receivable debts are projected as inflows. Outstanding amount is principal minus paid amount.
 - Returns event list, daily inflow/outflow/net and projected closing balance, plus the lowest projected balance/date.
 - This is a schedule-based projection, not a guarantee. It excludes unscheduled day-to-day spending, and it does not create or execute transactions.
+
+
+### Mục tiêu tiết kiệm
+
+`GET /goals` trả về tiến độ, số tiền còn thiếu, mức cần tiết kiệm mỗi ngày/tháng và dự báo nguy cơ trễ hạn dựa trên đóng góp trong 30 ngày gần nhất. Dự báo chỉ là ước tính theo tốc độ gần đây, không phải cam kết kết quả.
