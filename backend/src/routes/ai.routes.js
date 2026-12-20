@@ -300,6 +300,91 @@ router.get('/agent/insights', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+
+router.get('/agent/fraud-detection', async (req, res, next) => {
+  try {
+    const query = z.object({ days: z.coerce.number().int().min(7).max(180).default(90) }).parse(req.query);
+    const now = new Date(), start = new Date(now.getTime() - query.days * 86400000);
+    const transactions = await prisma.transaction.findMany({
+      where: { userId: req.userId, type: 'expense', date: { gte: start, lte: now } },
+      include: { wallet: { select: { id: true, name: true, currency: true } }, category: { select: { name: true } } },
+      orderBy: { date: 'asc' }, take: 5000
+    });
+    const expenses = transactions.filter((x) => (x.wallet?.currency || 'VND') === 'VND').map((x) => ({
+      id: x.id, walletId: x.walletId, wallet: x.wallet?.name || 'Ví', amount: Number(x.amount),
+      date: new Date(x.date), merchant: (x.merchant || '').trim(), categoryId: x.categoryId,
+      category: x.category?.name || 'Chưa phân loại', recurringId: x.recurringId
+    }));
+    const normalize = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const signals = [], seen = new Set();
+    const add = (type, severity, items, title, detail, recommendation, confidence) => {
+      const key = type + ':' + items.map((x) => x.id).sort().join(':');
+      if (seen.has(key)) return;
+      seen.add(key);
+      signals.push({ id: key, type, severity, title, detail, recommendation, confidence,
+        transactions: items.map((x) => ({ id: x.id, amount: Math.round(x.amount), date: x.date,
+          merchant: x.merchant || null, category: x.category, wallet: x.wallet })) });
+    };
+    const sorted = [...expenses].sort((a, b) => a.date - b.date);
+    for (let i = 0; i < sorted.length; i += 1) {
+      const a = sorted[i];
+      for (let j = i + 1; j < sorted.length; j += 1) {
+        const b = sorted[j], gap = b.date - a.date;
+        if (gap > 86400000) break;
+        if (a.recurringId || b.recurringId || a.walletId !== b.walletId || Math.abs(a.amount - b.amount) >= 0.01) continue;
+        const ma = normalize(a.merchant), mb = normalize(b.merchant);
+        const sameMerchant = ma.length >= 3 && ma === mb;
+        if (gap <= 5 * 60000 || (sameMerchant && gap <= 24 * 3600000)) {
+          add('possible_duplicate', gap <= 5 * 60000 ? 'high' : 'medium', [a, b],
+            'Có thể bị ghi nhận chi tiêu trùng',
+            'Hai giao dịch cùng ví và số tiền' + (sameMerchant ? ', cùng đơn vị nhận tiền' : '') + ', cách nhau ' + Math.max(1, Math.round(gap / 60000)) + ' phút.',
+            'Đối chiếu hóa đơn và lịch sử ngân hàng trước khi xóa hoặc chỉnh sửa.', gap <= 5 * 60000 ? 0.85 : 0.7);
+        }
+      }
+    }
+    const categoryValues = new Map();
+    for (const item of expenses) if (item.categoryId) {
+      const values = categoryValues.get(item.categoryId) || []; values.push(item.amount); categoryValues.set(item.categoryId, values);
+    }
+    const median = (values) => { const v=[...values].sort((a,b)=>a-b), m=Math.floor(v.length/2); return v.length%2?v[m]:(v[m-1]+v[m])/2; };
+    for (const item of expenses) {
+      const values = categoryValues.get(item.categoryId) || [];
+      if (values.length < 5) continue;
+      const base = median(values);
+      if (base >= 1000 && item.amount >= 100000 && item.amount >= base * 4) {
+        add('unusual_amount', item.amount >= base * 10 ? 'high' : 'medium', [item],
+          'Khoản chi cao bất thường so với danh mục',
+          'Giao dịch ' + Math.round(item.amount) + ' VND, gấp khoảng ' + (Math.round(item.amount/base*10)/10) + ' lần trung vị ' + Math.round(base) + ' VND của danh mục.',
+          'Kiểm tra người nhận, mục đích và chứng từ; khoản mua lớn vẫn có thể hợp lệ.', item.amount >= base*10 ? 0.8 : 0.65);
+      }
+    }
+    const byWallet = new Map();
+    for (const item of expenses) { const a=byWallet.get(item.walletId)||[]; a.push(item); byWallet.set(item.walletId,a); }
+    for (const items of byWallet.values()) {
+      for (let i=0;i<items.length;i+=1) {
+        const cluster=[items[i]];
+        for(let j=i+1;j<items.length && items[j].date-items[i].date<=1800000;j+=1) cluster.push(items[j]);
+        if(cluster.length>=5) {
+          add('rapid_activity','medium',cluster.slice(0,8),'Nhiều khoản chi trong thời gian ngắn',
+            'Có '+cluster.length+' giao dịch trong vòng 30 phút từ cùng một ví.',
+            'Kiểm tra từng khoản chi và lịch sử ngân hàng nếu bạn không nhận ra giao dịch.',0.6);
+          i += cluster.length-1;
+        }
+      }
+    }
+    const counts=signals.reduce((a,x)=>(a[x.type]=(a[x.type]||0)+1,a),{});
+    res.json({
+      generatedAt: now, currency:'VND', periodDays:query.days,
+      summary:{transactionsAnalyzed:expenses.length,signalCount:signals.length,
+        possibleDuplicates:counts.possible_duplicate||0,unusualAmounts:counts.unusual_amount||0,
+        rapidActivity:counts.rapid_activity||0,highRiskCount:signals.filter(x=>x.severity==='high').length},
+      signals:signals.sort((a,b)=>({high:0,medium:1,low:2}[a.severity]-({high:0,medium:1,low:2}[b.severity]))).slice(0,30),
+      dataQuality:{transactionCount:expenses.length,truncated:transactions.length===5000,excludesNonVnd:true,excludesRecurringFromDuplicateChecks:true},
+      disclaimer:'Đây là cảnh báo theo quy tắc, không phải kết luận gian lận. Giao dịch lớn hoặc lặp lại có thể hợp lệ. Hãy xác minh với hóa đơn và ngân hàng; hệ thống không tự khóa ví, xóa giao dịch hoặc liên hệ ngân hàng.'
+    });
+  } catch(error) { next(error); }
+});
+
 router.get('/agent/savings-opportunities', async (req, res, next) => {
   try {
     const now = new Date();
