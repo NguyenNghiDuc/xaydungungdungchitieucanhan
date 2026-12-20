@@ -31,7 +31,7 @@ Các endpoint có thao tác tạo/sửa/xóa dùng JSON và kiểm tra input b�
 
 | Method | Path | Mô tả |
 |---|---|---|
-| GET | `/dashboard` | Số dư, thu/chi và dữ liệu dashboard |
+| GET | `/dashboard` | Số dư, thu/chi và dữ liệu dashboard |\n| GET | `/forecast` | Dự báo số dư cuối tháng theo trung bình 3 tháng hoàn chỉnh trước đó |
 | GET, POST | `/wallets` | Danh sách/tạo ví |
 | PUT, DELETE | `/wallets/:id` | Sửa/xóa ví |
 | POST | `/wallets/transfers` | Chuyển tiền giữa hai ví |
@@ -132,3 +132,4 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 3. In Firebase Console, create a service account with Firebase Cloud Messaging permissions. Set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` in the backend deployment environment. Store the private key as a secret; when entering it as an environment value, preserve escaped `\\n` line breaks.
 4. Run `npm install` in `backend`, `npx prisma generate`, and `npx prisma migrate deploy`. Run `flutter pub get` in `mobile-app` and build/run on a physical Android/iOS device with notification permission enabled.
 5. Without Firebase credentials, the API continues to create in-app notifications and push delivery is skipped. Do not add Firebase service-account JSON or private keys to the repository.
+\n\n### Monthly financial forecast\n- `GET /forecast` uses the authenticated user's wallet balances and transactions only.\n- The baseline is the average income/expense across the previous three complete calendar months, prorated for the remaining days in the current month.\n- Response includes actual month-to-date totals, expected remaining income/expense, projected month-end balance, historical category averages, data-confidence label, and warnings.\n- When there is no transaction history in the previous three months, the endpoint does not invent a baseline; expected remaining amounts are zero and confidence is `insufficient`.\n- This is a statistical estimate, not an AI/LLM-generated prediction or a guarantee of future balance.\n
