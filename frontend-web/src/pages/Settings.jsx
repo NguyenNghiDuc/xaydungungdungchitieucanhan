@@ -91,12 +91,21 @@ export default function Settings() {
       await loadSecurityRisk();
     }, 'Đã đổi mật khẩu');
   };
-  const revokeSession = (id) => save(async () => {
-    await api.delete(`/auth/sessions/${id}`);
-    await loadSessions();
-    await loadSecurityActivity();
-    await loadSecurityRisk();
-  }, 'Đã thu hồi phiên đăng nhập');
+  const revokeSession = (id) => {
+    if (!window.confirm('Đăng xuất thiết bị này? Thiết bị sẽ cần đăng nhập lại.')) return;
+    return save(async () => {
+      await api.delete(`/auth/sessions/${id}`);
+      await Promise.all([loadSessions(), loadSecurityActivity(), loadSecurityRisk()]);
+    }, 'Đã thu hồi phiên đăng nhập');
+  };
+  const revokeOtherSessions = () => {
+    if (!window.confirm('Đăng xuất tất cả thiết bị khác? Phiên hiện tại vẫn được giữ.')) return;
+    return save(async () => {
+      const { data } = await api.post('/auth/sessions/revoke-others');
+      await Promise.all([loadSessions(), loadSecurityActivity(), loadSecurityRisk()]);
+      setMessage(`Đã đăng xuất ${data.revokedSessions} thiết bị khác`);
+    }, 'Đã đăng xuất các thiết bị khác');
+  };
   const deleteAccount = async () => {
     const password = window.prompt('Nhập mật khẩu để xác nhận xóa toàn bộ tài khoản và dữ liệu');
     if (!password) return;
@@ -143,8 +152,19 @@ export default function Settings() {
       </section>
 
       <section className="card mt-5">
-        <h2 className="font-bold">Phiên đăng nhập đang hoạt động</h2>
-        <div className="mt-3 divide-y">{sessions.map((session) => <div key={session.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div className="text-sm"><p>{session.current ? 'Phiên hiện tại' : session.userAgent || 'Thiết bị khác'}</p><p className="text-xs text-slate-400">{new Date(session.createdAt).toLocaleString('vi-VN')} · hết hạn {new Date(session.expiresAt).toLocaleDateString('vi-VN')}</p></div><button onClick={() => revokeSession(session.id)} className="btn-secondary">Thu hồi</button></div>)}</div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="font-bold">Trung tâm bảo mật · Thiết bị đăng nhập</h2><p className="mt-1 text-xs text-slate-500">{sessions.length} phiên đang hoạt động · Phiên hiện tại được giữ khi đăng xuất thiết bị khác.</p></div>
+          {sessions.some((session) => !session.current) && <button onClick={revokeOtherSessions} className="btn-secondary">Đăng xuất thiết bị khác</button>}
+        </div>
+        <div className="mt-3 divide-y">{sessions.map((session) => <div key={session.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div className="min-w-0 text-sm">
+            <div className="flex flex-wrap items-center gap-2"><p className="break-all font-medium">{session.userAgent || 'Thiết bị không xác định'}</p>{session.current && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Đang dùng</span>}</div>
+            <p className="mt-1 text-xs text-slate-500">IP: {session.ipAddress || 'Không xác định'} · Đăng nhập: {new Date(session.createdAt).toLocaleString('vi-VN')}</p>
+            <p className="mt-1 text-xs text-slate-400">Phiên hết hạn: {new Date(session.expiresAt).toLocaleString('vi-VN')}</p>
+          </div>
+          <button onClick={() => revokeSession(session.id)} className="btn-secondary">{session.current ? 'Đăng xuất phiên này' : 'Thu hồi thiết bị'}</button>
+        </div>)}
+        {!sessions.length && <p className="py-3 text-sm text-slate-500">Không có phiên đăng nhập đang hoạt động.</p>}</div>
       </section>
 
       <section className="card mt-5">
@@ -161,7 +181,7 @@ export default function Settings() {
         <div className="mt-3 divide-y">
           {securityActivity.length ? securityActivity.map((event) => <div key={event.id} className="py-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={event.newDevice || event.newIp || event.failed ? 'font-semibold text-amber-700' : 'font-medium'}>{event.failed ? 'Đăng nhập thất bại' : event.newDevice ? 'Đăng nhập từ thiết bị mới' : event.newIp ? 'Đăng nhập từ IP mới' : 'Đăng nhập tài khoản'}</span>
+              <span className={event.newDevice || event.newIp || event.failed || event.action?.includes('password') ? 'font-semibold text-amber-700' : 'font-medium'}>{event.failed ? 'Đăng nhập thất bại' : event.newDevice ? 'Đăng nhập từ thiết bị mới' : event.newIp ? 'Đăng nhập từ IP mới' : event.action === 'security.password_changed' ? 'Đã đổi mật khẩu' : event.action === 'security.password_reset' ? 'Đã đặt lại mật khẩu' : event.action === 'security.profile_name_changed' ? 'Đã thay đổi tên hồ sơ' : event.action === 'security.session_revoked' ? 'Đã thu hồi phiên đăng nhập' : event.action === 'security.sessions_revoked_others' ? 'Đã đăng xuất thiết bị khác' : 'Đăng nhập tài khoản'}</span>
               {event.current && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Phiên hiện tại</span>}
             </div>
             <p className="mt-1 text-xs text-slate-500">{new Date(event.createdAt).toLocaleString('vi-VN')} · IP: {event.ipAddress || 'Không xác định'}</p>
