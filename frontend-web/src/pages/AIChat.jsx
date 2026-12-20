@@ -43,6 +43,9 @@ export default function AIChat() {
   const [cashflowRisk, setCashflowRisk] = useState(null);
   const [cashflowRiskError, setCashflowRiskError] = useState('');
   const [cashflowRiskLoading, setCashflowRiskLoading] = useState(false);
+  const [fraudAnalysis, setFraudAnalysis] = useState(null);
+  const [fraudError, setFraudError] = useState('');
+  const [fraudLoading, setFraudLoading] = useState(false);
   const [optimization, setOptimization] = useState(null);
   const [optimizationError, setOptimizationError] = useState('');
   const [optimizationLoading, setOptimizationLoading] = useState(false);
@@ -73,6 +76,7 @@ export default function AIChat() {
     api.get('/ai/agent/monthly-budget-plan').then(({ data }) => setMonthlyBudgetPlan(data)).catch((error) => setMonthlyBudgetError(error.response?.data?.message || 'Không thể lập ngân sách tháng'));
     api.get('/ai/agent/cashflow-risk').then(({ data }) => setCashflowRisk(data)).catch((error) => setCashflowRiskError(error.response?.data?.message || 'Không thể dự báo dòng tiền'));
     api.get('/ai/agent/financial-optimization').then(({ data }) => setOptimization(data)).catch((error) => setOptimizationError(error.response?.data?.message || 'Không thể tối ưu phân bổ tài chính'));
+    api.get('/ai/agent/fraud-detection').then(({ data }) => setFraudAnalysis(data)).catch((error) => setFraudError(error.response?.data?.message || 'Không thể kiểm tra giao dịch đáng ngờ'));
   }, [loadConversations]);
 
   useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [messages]);
@@ -172,6 +176,13 @@ export default function AIChat() {
     try { const { data } = await api.post('/ai/agent/monthly-budget-plan/apply', { budgets }); await refreshMonthlyBudgetPlan(); setMonthlyBudgetResult('Đã áp dụng ' + data.applied + ' ngân sách cho tháng này.'); }
     catch (error) { setMonthlyBudgetError(error.response?.data?.message || 'Không thể áp dụng ngân sách.'); }
     finally { setMonthlyBudgetApplying(false); }
+  };
+
+  const refreshFraudAnalysis = async () => {
+    setFraudLoading(true); setFraudError('');
+    try { const { data } = await api.get('/ai/agent/fraud-detection'); setFraudAnalysis(data); }
+    catch (error) { setFraudError(error.response?.data?.message || 'Không thể cập nhật cảnh báo giao dịch.'); }
+    finally { setFraudLoading(false); }
   };
 
   const refreshOptimization = async () => {
@@ -364,6 +375,29 @@ export default function AIChat() {
             <button type="button" onClick={applyMonthlyBudgetPlan} disabled={monthlyBudgetApplying || !monthlyBudgetPlan.suggestions.length} className="btn-primary w-full disabled:opacity-50">{monthlyBudgetApplying ? 'Đang áp dụng…' : 'Xác nhận và áp dụng ngân sách'}</button>
           </div> : !monthlyBudgetError && <p className="mt-3 text-xs text-slate-400">Đang tính ngân sách phù hợp…</p>}
           {monthlyBudgetPlan?.dataQuality?.truncated && <p className="mt-2 text-[10px] text-amber-600">Dữ liệu lịch sử đã chạm giới hạn truy vấn.</p>}
+        </div>
+        <div className="card">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-bold"><Sparkles size={18}/>AI kiểm tra giao dịch đáng ngờ</h2>
+            <button type="button" onClick={refreshFraudAnalysis} disabled={fraudLoading} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" title="Kiểm tra lại"><RefreshCw size={16}/></button>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">Rà soát giao dịch chi VND để tìm khoản có thể bị ghi trùng, số tiền bất thường hoặc nhiều giao dịch dồn dập.</p>
+          {fraudError && <p className="mt-3 text-xs text-red-600">{fraudError}</p>}
+          {fraudAnalysis ? <div className="mt-3 space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-xl bg-slate-50 p-2"><p className="text-[10px] text-slate-500">Tín hiệu</p><p className="text-lg font-bold">{fraudAnalysis.summary.signalCount}</p></div>
+              <div className="rounded-xl bg-amber-50 p-2"><p className="text-[10px] text-amber-700">Có thể trùng</p><p className="text-lg font-bold text-amber-700">{fraudAnalysis.summary.possibleDuplicates}</p></div>
+              <div className="rounded-xl bg-red-50 p-2"><p className="text-[10px] text-red-700">Mức cao</p><p className="text-lg font-bold text-red-700">{fraudAnalysis.summary.highRiskCount}</p></div>
+            </div>
+            {fraudAnalysis.signals.length ? fraudAnalysis.signals.map((item) => <div key={item.id} className="rounded-xl border border-slate-100 p-3">
+              <div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold">{item.title}</p><span className={item.severity === 'high' ? 'shrink-0 rounded-full bg-red-50 px-2 py-1 text-[10px] font-semibold text-red-700' : 'shrink-0 rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700'}>{item.severity === 'high' ? 'Cần kiểm tra' : 'Rà soát'}</span></div>
+              <p className="mt-1 text-xs text-slate-500">{item.detail}</p>
+              {item.transactions.map((transaction) => <div key={transaction.id} className="mt-2 flex items-center justify-between gap-2 text-[11px]"><span className="min-w-0 truncate">{transaction.merchant || transaction.category} · {transaction.wallet} · {new Date(transaction.date).toLocaleString('vi-VN')}</span><strong className="shrink-0">{money(transaction.amount)}</strong></div>)}
+              <p className="mt-2 text-xs text-emerald-700">{item.recommendation}</p>
+            </div>) : <p className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-700">Chưa tìm thấy tín hiệu bất thường theo các quy tắc hiện tại.</p>}
+            <p className="text-[10px] leading-4 text-slate-400">{fraudAnalysis.disclaimer}</p>
+            {fraudAnalysis.dataQuality.truncated && <p className="text-[10px] text-amber-600">Đã chạm giới hạn 5.000 giao dịch.</p>}
+          </div> : !fraudError && <p className="mt-3 text-xs text-slate-400">Đang kiểm tra giao dịch…</p>}
         </div>
         <div className="card">
           <div className="flex items-center justify-between gap-2">
