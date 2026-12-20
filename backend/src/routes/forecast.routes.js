@@ -97,7 +97,7 @@ router.get('/cashflow', async (req, res, next) => {
         include: { wallet: { select: { id: true, name: true, currency: true } }, category: { select: { name: true } } }
       }),
       prisma.debt.findMany({
-        where: { userId: req.userId, status: { in: ['open', 'overdue'] }, dueAt: { gte: start, lt: end }, paidAmount: { lt: prisma.debt.fields.principal } }
+        where: { userId: req.userId, status: { in: ['open', 'overdue'] }, dueAt: { not: null, lt: end }, paidAmount: { lt: prisma.debt.fields.principal } }
       })
     ]);
 
@@ -129,11 +129,12 @@ router.get('/cashflow', async (req, res, next) => {
       if (!outstanding) continue;
       events.push({
         id: `debt:${debt.id}`,
-        date: debt.dueAt,
+        date: debt.dueAt < start ? start : debt.dueAt,
+        overdue: debt.dueAt < start,
         type: debt.type === 'receivable' ? 'income' : 'expense',
         amount: outstanding,
         direction: debt.type === 'receivable' ? 'in' : 'out',
-        title: debt.type === 'receivable' ? `Dự kiến thu từ ${debt.counterparty}` : `Đến hạn trả ${debt.counterparty}`,
+        title: debt.dueAt < start ? `Quá hạn: ${debt.counterparty}` : debt.type === 'receivable' ? `Dự kiến thu từ ${debt.counterparty}` : `Đến hạn trả ${debt.counterparty}`,
         source: 'debt',
         walletName: '',
         categoryName: 'Công nợ'
