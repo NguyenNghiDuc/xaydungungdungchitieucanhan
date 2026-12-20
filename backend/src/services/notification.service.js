@@ -1,10 +1,11 @@
 import { sendPushToUser } from './push.service.js';
+import { prisma } from '../config/prisma.js';
 
 async function pushAfterCommit(tx, notification) {
   if (!notification) return;
   // Notifications are persisted within the caller's transaction; queue push after the DB write.
   // A short deferred task avoids failing the financial operation if FCM is unavailable.
-  setTimeout(() => sendPushToUser(tx, {
+  setTimeout(() => sendPushToUser(prisma, {
     userId: notification.userId,
     title: notification.title,
     body: notification.body,
