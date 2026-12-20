@@ -153,3 +153,11 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Điểm tổng hợp có trọng số: khả năng tiết kiệm (30%), kiểm soát chi tiêu (25%), quỹ dự phòng (20%), áp lực nợ (15%) và tiến độ mục tiêu (10%). Thành phần không đủ dữ liệu bị loại khỏi phép tính và trọng số được chuẩn hóa lại.
 - Thu nhập/chi tiêu và số dư chỉ tính giao dịch/ví VND; thu nhập và chi tiêu bình quân dùng ba tháng lịch hoàn chỉnh trước tháng hiện tại. Dư nợ phải trả không được bù trừ với khoản phải thu.
 - Đây là chỉ báo tham khảo, không phải tư vấn tài chính chuyên nghiệp. Dữ liệu thiếu không bị mặc định xem là tình trạng xấu.
+
+
+### Trợ lý tài chính AI
+- `GET /ai/status` kiểm tra Ollama và model đang cấu hình.
+- `POST /ai/chat` nhận `message` và `conversationId` tùy chọn; lịch sử hội thoại được lưu theo tài khoản và chỉ chủ tài khoản mới có thể đọc/xóa.
+- Ngữ cảnh AI gồm giao dịch gần đây, tổng hợp thu/chi, danh mục chi tiêu, ví, ngân sách, mục tiêu tiết kiệm và khoản nợ. Giao dịch gửi vào ngữ cảnh được giới hạn ở 100 bản ghi mới nhất; tổng hợp này không nhất thiết đại diện toàn bộ lịch sử dài.
+- Nội dung ghi chú giao dịch không được đưa vào ngữ cảnh AI. AI chỉ đưa khuyến nghị, không tự thực hiện chuyển tiền hoặc sửa dữ liệu.
+- Giao diện hỗ trợ lịch sử hội thoại, tạo/xóa cuộc trò chuyện, câu hỏi gợi ý và hiển thị trạng thái model. Ollama phải được cấu hình và chạy trên backend host.
