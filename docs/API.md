@@ -183,3 +183,11 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Hạn mức dựa trên chi tiêu VND của 3 tháng hoàn chỉnh gần nhất, ngân sách đang hiệu lực và số tiền cần dành mỗi ngày cho các mục tiêu tiết kiệm còn hạn. Nếu thiếu dữ liệu lịch sử, hạn mức trả về `null` thay vì tự đoán.
 - Tiến độ được tính lại từ giao dịch đã ghi nhận mỗi lần tải hoặc bấm cập nhật; không tạo bảng lưu kế hoạch và không tự động ghi giao dịch/chuyển tiền.
 - Kế hoạch là tham khảo; không bao gồm giao dịch chưa nhập và không bảo đảm dự đoán tương lai.
+
+
+### Nhắc nhở tài chính chủ động
+- Backend scheduler kiểm tra định kỳ: cảnh báo khi chi tiêu tuần đạt 80% hoặc 100% hạn mức lũy kế theo số ngày đã qua; chống gửi trùng theo tuần và ngưỡng.
+- Tổng kết tuần được gửi vào 20:00 Chủ nhật theo giờ Việt Nam, gồm tổng chi tiêu, tỷ lệ so với hạn mức tuần và số ngày vượt hạn mức ngày. Hạn mức dựa trên dữ liệu VND; nếu thiếu lịch sử thì thông báo rõ thay vì tự đặt số.
+- Nhắc ghi nhận chi tiêu lúc 20:00 mỗi ngày chỉ chạy khi người dùng chủ động bật tùy chọn này và chưa có giao dịch chi tiêu trong ngày. Tùy chọn mặc định tắt để tránh làm phiền.
+- Các thông báo dùng loại `weekly` hoặc `daily`, lưu trong hộp thông báo và gửi push qua Firebase nếu thiết bị đã đăng ký. Người dùng có thể bật/tắt từng loại trong Cài đặt.
+- Scheduler không tạo giao dịch, không chuyển tiền và không gửi nhắc nhở hằng ngày nếu tùy chọn chưa được bật.
