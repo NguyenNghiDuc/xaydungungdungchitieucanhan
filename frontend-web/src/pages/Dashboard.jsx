@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, WalletCards, Plus, TrendingUp, AlertTriangle } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, WalletCards, Plus, TrendingUp, AlertTriangle, CalendarDays, Clock3 } from 'lucide-react';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis } from 'recharts';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -9,10 +9,12 @@ export default function Dashboard() {
   const { user } = useAuth();
   const [data, setData] = useState(null);
   const [forecast, setForecast] = useState(null);
+  const [cashflow, setCashflow] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
     api.get('/dashboard').then(({ data }) => setData(data)).catch((e) => setError(e.response?.data?.message || 'Không thể tải dữ liệu'));
     api.get('/forecast').then(({ data }) => setForecast(data)).catch(() => {});
+    api.get('/cashflow?days=30').then(({ data }) => setCashflow(data)).catch(() => {});
   }, []);
   if (error) return <div className="rounded-xl bg-red-50 p-4 text-red-600">{error}</div>;
   if (!data) return <div className="text-slate-500">Đang tải dashboard...</div>;
@@ -31,6 +33,13 @@ export default function Dashboard() {
         {forecast.warnings.map((warning, index) => <p key={index} className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800"><AlertTriangle size={17} className="mt-0.5 shrink-0"/>{warning}</p>)}
         {forecast.topCategories.length > 0 && <div className="mt-4 border-t pt-3"><p className="mb-2 text-sm font-semibold text-slate-700">Nhóm chi tiêu trung bình cao nhất (3 tháng)</p><div className="flex flex-wrap gap-2">{forecast.topCategories.map((category) => <span key={category.categoryId || category.name} className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">{category.name}: <b>{money(category.averageMonthly)}/tháng</b></span>)}</div></div>}
         <p className="mt-3 text-xs text-slate-400">Đây là dự báo thống kê, không phải cam kết số dư thực tế. Dữ liệu lịch sử: {forecast.historyTransactions} giao dịch.</p>
+      </section>}
+      {cashflow && <section className="card mt-5">
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><div className="flex items-center gap-2"><CalendarDays size={19} className="text-indigo-600"/><h2 className="font-bold">Dòng tiền 30 ngày tới</h2></div><p className="mt-1 text-xs text-slate-500">Tự động tổng hợp giao dịch định kỳ và khoản nợ đến hạn</p></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">{cashflow.events.length} khoản dự kiến</span></div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Số dư hiện tại</p><p className="mt-1 font-bold">{money(cashflow.openingBalance)}</p></div><div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs text-emerald-700">Tiền dự kiến vào</p><p className="mt-1 font-bold text-emerald-700">+{money(cashflow.projectedIncome)}</p></div><div className="rounded-xl bg-rose-50 p-3"><p className="text-xs text-rose-700">Tiền dự kiến ra</p><p className="mt-1 font-bold text-rose-700">-{money(cashflow.projectedExpense)}</p></div><div className="rounded-xl bg-indigo-50 p-3"><p className="text-xs text-indigo-700">Số dư cuối kỳ dự kiến</p><p className="mt-1 font-bold text-indigo-700">{money(cashflow.projectedEndingBalance)}</p></div></div>
+        {cashflow.lowestProjectedBalance < 0 && <p className="mt-3 flex items-start gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-700"><AlertTriangle size={17} className="mt-0.5 shrink-0"/>Dự báo có ngày số dư âm. Số dư thấp nhất: {money(cashflow.lowestProjectedBalance)} vào {new Date(cashflow.lowestBalanceDate).toLocaleDateString("vi-VN")}.</p>}
+        <div className="mt-4"><h3 className="mb-2 text-sm font-semibold">Các khoản sắp tới</h3>{cashflow.events.length ? <div className="divide-y">{cashflow.events.slice(0, 8).map((event) => <div key={event.id} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><p className="truncate text-sm font-medium">{event.title}</p><p className="mt-1 flex items-center gap-1 text-xs text-slate-400"><Clock3 size={12}/>{new Date(event.date).toLocaleDateString("vi-VN")} · {event.source === "debt" ? "Công nợ" : "Định kỳ"}{event.walletName ? " · " + event.walletName : ""}</p></div><span className={"shrink-0 text-sm font-semibold " + (event.direction === "in" ? "text-emerald-600" : "text-rose-600")}>{event.direction === "in" ? "+" : "-"}{money(event.amount)}</span></div>)}</div> : <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">Chưa có giao dịch định kỳ hoặc khoản nợ đến hạn trong 30 ngày tới.</p>}</div>
+        <p className="mt-3 text-xs text-slate-400">Dự báo chỉ tính các lịch định kỳ đang hoạt động và khoản nợ có ngày đến hạn. Các khoản chi tiêu bất thường chưa được đưa vào.</p>
       </section>}
       <div className="mt-5 grid gap-5 lg:grid-cols-5">
         <div className="card lg:col-span-2"><h2 className="font-bold">Chi tiêu theo danh mục</h2><div className="mt-3 h-64">{data.byCategory.length ? <ResponsiveContainer><PieChart><Pie data={data.byCategory} dataKey="amount" nameKey="name" innerRadius={58} outerRadius={86}>{data.byCategory.map((entry, i) => <Cell key={i} fill={entry.color}/>)}</Pie><Tooltip formatter={(v) => money(v)}/></PieChart></ResponsiveContainer> : <p className="grid h-full place-items-center text-sm text-slate-400">Chưa có chi tiêu</p>}</div></div>
