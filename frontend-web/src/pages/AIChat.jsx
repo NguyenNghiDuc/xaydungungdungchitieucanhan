@@ -32,6 +32,9 @@ export default function AIChat() {
   const [weeklyPlan, setWeeklyPlan] = useState(null);
   const [weeklyPlanError, setWeeklyPlanError] = useState('');
   const [weeklyPlanLoading, setWeeklyPlanLoading] = useState(false);
+  const [savingsAnalysis, setSavingsAnalysis] = useState(null);
+  const [savingsAnalysisError, setSavingsAnalysisError] = useState('');
+  const [savingsAnalysisLoading, setSavingsAnalysisLoading] = useState(false);
   const end = useRef(null);
 
   const loadConversations = useCallback(async () => {
@@ -47,6 +50,7 @@ export default function AIChat() {
     loadConversations();
     api.get('/ai/agent/insights').then(({ data }) => setAgentInsights(data)).catch((error) => setAgentError(error.response?.data?.message || 'Không thể tải cảnh báo AI'));
     api.get('/ai/agent/weekly-plan').then(({ data }) => setWeeklyPlan(data)).catch((error) => setWeeklyPlanError(error.response?.data?.message || 'Không thể tạo kế hoạch tuần'));
+    api.get('/ai/agent/savings-opportunities').then(({ data }) => setSavingsAnalysis(data)).catch((error) => setSavingsAnalysisError(error.response?.data?.message || 'Không thể phân tích cơ hội tiết kiệm'));
   }, [loadConversations]);
 
   useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [messages]);
@@ -103,6 +107,16 @@ export default function AIChat() {
     } catch (error) {
       setWeeklyPlanError(error.response?.data?.message || 'Không thể cập nhật kế hoạch tuần.');
     } finally { setWeeklyPlanLoading(false); }
+  };
+
+  const refreshSavingsAnalysis = async () => {
+    setSavingsAnalysisLoading(true); setSavingsAnalysisError('');
+    try {
+      const { data } = await api.get('/ai/agent/savings-opportunities');
+      setSavingsAnalysis(data);
+    } catch (error) {
+      setSavingsAnalysisError(error.response?.data?.message || 'Không thể cập nhật phân tích tiết kiệm.');
+    } finally { setSavingsAnalysisLoading(false); }
   };
 
   const simulateScenario = async () => {
@@ -188,6 +202,28 @@ export default function AIChat() {
             <p className="text-[10px] leading-4 text-slate-400">{weeklyPlan.disclaimer}</p>
             {weeklyPlan.dataQuality.truncated && <p className="text-[10px] text-amber-600">Dữ liệu đã chạm giới hạn truy vấn.</p>}
           </div> : <p className="mt-3 text-xs text-slate-400">Đang lập kế hoạch…</p>}
+        </div>
+        <div className="card">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-bold"><Sparkles size={18}/>Phát hiện chi bất thường & cơ hội tiết kiệm</h2>
+            <button type="button" onClick={refreshSavingsAnalysis} disabled={savingsAnalysisLoading} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" title="Phân tích lại"><RefreshCw size={16}/></button>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">So sánh mức chi tháng này với trung bình 3 tháng hoàn chỉnh trước đó và gợi ý thử giảm 10% ở các danh mục phù hợp.</p>
+          {savingsAnalysisError ? <p className="mt-3 text-sm text-red-600">{savingsAnalysisError}</p> : savingsAnalysis ? <div className="mt-3 space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl bg-amber-50 p-3"><p className="text-[11px] text-slate-500">Danh mục tăng bất thường</p><p className="mt-1 font-bold text-amber-700">{savingsAnalysis.summary.unusualCategoryCount}</p></div>
+              <div className="rounded-xl bg-emerald-50 p-3"><p className="text-[11px] text-slate-500">Có thể tiết kiệm/tháng</p><p className="mt-1 font-bold text-emerald-700">{money(savingsAnalysis.summary.estimatedMonthlySavingsIfCut10Percent)}</p></div>
+            </div>
+            {savingsAnalysis.opportunities.length ? savingsAnalysis.opportunities.slice(0, 5).map((item) => <div key={item.categoryId || item.category} className="rounded-xl border border-slate-100 p-3">
+              <div className="flex items-start justify-between gap-2"><p className="text-xs font-semibold">{item.unusual ? '🟠 ' : ''}{item.category}</p><span className="shrink-0 text-[11px] text-emerald-700">Gợi ý tiết kiệm {money(item.potentialMonthlySavings)}</span></div>
+              <p className="mt-1 text-xs text-slate-500">Tháng này: {money(item.spentThisMonth)} · Dự phóng: {money(item.projectedThisMonth)}{item.averagePreviousMonths > 0 ? ' · TB 3 tháng: ' + money(item.averagePreviousMonths) : ''}</p>
+              {item.increasePercent !== null && item.increasePercent > 0 && <p className="mt-1 text-xs text-amber-700">Dự phóng cao hơn trung bình {item.increasePercent}%</p>}
+              {item.budgetPercent !== null && <p className="mt-1 text-xs text-slate-500">Đã dùng {item.budgetPercent}% ngân sách</p>}
+            </div>) : <p className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-700">Chưa có đủ khoản chi để xác định cơ hội tiết kiệm.</p>}
+            {savingsAnalysis.recommendations.slice(0, 4).map((item, index) => <p key={index} className="text-xs text-slate-600">• {item.category}: {item.action}</p>)}
+            <p className="text-[10px] leading-4 text-slate-400">{savingsAnalysis.disclaimer}</p>
+            {savingsAnalysis.dataQuality.truncated && <p className="text-[10px] text-amber-600">Dữ liệu đã chạm giới hạn truy vấn.</p>}
+          </div> : <p className="mt-3 text-xs text-slate-400">Đang phân tích chi tiêu…</p>}
         </div>
         <div className="card">
           <h2 className="flex items-center gap-2 font-bold"><Sparkles size={18}/>AI Agent chủ động</h2>
