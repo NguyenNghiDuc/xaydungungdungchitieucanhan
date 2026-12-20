@@ -235,3 +235,13 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Trạng thái `critical` khi dự báo số dư âm; `warning` khi số dư thấp nhất dưới mức chi tiêu tương đương 7 ngày; còn lại là `stable`.
 - Đây là ước tính theo dữ liệu đã ghi nhận, không tự tạo giao dịch, không tự chuyển tiền và không thể biết các khoản phát sinh chưa nhập. Các ví không phải VND được loại khỏi phép tính.
 - Integration assertions kiểm tra cấu trúc 30 ngày, trạng thái hợp lệ, tổng số dư và cách ly tài khoản.
+
+
+### Trung tâm bảo mật tài chính
+- `GET /auth/sessions`: liệt kê các phiên còn hiệu lực của tài khoản hiện tại, gồm User-Agent, IP, thời điểm tạo, hạn dùng và cờ phiên hiện tại.
+- `DELETE /auth/sessions/:id`: thu hồi một phiên thuộc tài khoản; nếu thu hồi phiên hiện tại, yêu cầu hiện tại có thể hoàn tất nhưng các yêu cầu tiếp theo cần đăng nhập lại.
+- `POST /auth/sessions/revoke-others`: thu hồi tất cả phiên hoạt động khác, giữ nguyên phiên đang gọi API; trả về số phiên đã thu hồi.
+- `GET /auth/security/activity`: hiển thị sự kiện đăng nhập, đăng nhập thất bại, thiết bị/IP mới, đổi/đặt lại mật khẩu, thay đổi tên hồ sơ và thu hồi phiên.
+- Đổi mật khẩu ghi nhật ký bảo mật, tạo thông báo và thu hồi các phiên khác. Đặt lại mật khẩu bằng OTP thu hồi tất cả phiên và tạo thông báo.
+- Giao diện Cài đặt có Trung tâm bảo mật để xem IP/User-Agent, thu hồi từng phiên hoặc đăng xuất tất cả thiết bị khác sau bước xác nhận.
+- Việc nhận diện thiết bị dựa trên User-Agent và IP; đây không phải fingerprint phần cứng và IP có thể thay đổi theo mạng/VPN.
