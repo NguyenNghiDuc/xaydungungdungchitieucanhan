@@ -1,12 +1,26 @@
+import { sendPushToUser } from './push.service.js';
+
+async function pushAfterCommit(tx, notification) {
+  if (!notification) return;
+  // Notifications are persisted within the caller's transaction; queue push after the DB write.
+  // A short deferred task avoids failing the financial operation if FCM is unavailable.
+  setTimeout(() => sendPushToUser(tx, {
+    userId: notification.userId,
+    title: notification.title,
+    body: notification.body,
+    data: { kind: notification.kind, notificationId: notification.id }
+  }).catch((error) => console.error('FCM delivery failed:', error.message)), 0).unref?.();
+}
+
 export async function createNotification(tx, { userId, kind, title, body, dedupeKey = null }) {
   const settings = await tx.userSettings.findUnique({
     where: { userId },
     select: { notificationPreferences: true }
   });
   if (settings?.notificationPreferences?.[kind] === false) return null;
-  return tx.notification.create({
-    data: { userId, kind, title, body, dedupeKey }
-  });
+  const notification = await tx.notification.create({ data: { userId, kind, title, body, dedupeKey } });
+  await pushAfterCommit(tx, notification);
+  return notification;
 }
 
 export async function notifyBudgetThresholds(tx, { userId, categoryId, transactionDate }) {
