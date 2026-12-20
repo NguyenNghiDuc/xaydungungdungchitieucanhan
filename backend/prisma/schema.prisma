@@ -99,6 +99,8 @@ model User {
   conversations         AiConversation[]
   settings              UserSettings?
   auditLogs             AuditLog[]              @relation("AuditActor")
+  assets                Asset[]
+  expenseGroups         ExpenseGroup[]
 }
 
 model Wallet {
@@ -428,4 +430,83 @@ model SystemSetting {
   key       String   @id @db.VarChar(120)
   value     String   @db.Text
   updatedAt DateTime @updatedAt
+}
+
+
+enum AssetKind {
+  cash_equivalent
+  vehicle
+  property
+  equipment
+  other
+}
+
+model Asset {
+  id           String    @id @default(cuid())
+  userId       String
+  name         String
+  kind         AssetKind @default(other)
+  currentValue Decimal   @db.Decimal(15, 2)
+  acquiredAt   DateTime?
+  note         String?   @db.VarChar(500)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+}
+
+model ExpenseGroup {
+  id          String               @id @default(cuid())
+  ownerUserId String
+  name        String
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  owner       User                 @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  members     ExpenseGroupMember[]
+  expenses    GroupExpense[]
+
+  @@index([ownerUserId, updatedAt])
+}
+
+model ExpenseGroupMember {
+  id        String             @id @default(cuid())
+  groupId   String
+  name      String
+  createdAt DateTime           @default(now())
+  group     ExpenseGroup       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  shares    GroupExpenseShare[]
+
+  @@unique([groupId, name])
+  @@index([groupId])
+}
+
+model GroupExpense {
+  id          String             @id @default(cuid())
+  groupId     String
+  title       String
+  amount      Decimal            @db.Decimal(15, 2)
+  paidById    String
+  spentAt     DateTime           @default(now())
+  note        String?            @db.VarChar(500)
+  createdAt   DateTime           @default(now())
+  group       ExpenseGroup       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  paidBy      ExpenseGroupMember @relation(fields: [paidById], references: [id], onDelete: Restrict)
+  shares      GroupExpenseShare[]
+
+  @@index([groupId, spentAt])
+  @@index([paidById])
+}
+
+model GroupExpenseShare {
+  id        String             @id @default(cuid())
+  expenseId String
+  memberId  String
+  amount    Decimal            @db.Decimal(15, 2)
+  isPaid    Boolean            @default(false)
+  expense   GroupExpense       @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  member    ExpenseGroupMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([expenseId, memberId])
+  @@index([memberId, isPaid])
 }
