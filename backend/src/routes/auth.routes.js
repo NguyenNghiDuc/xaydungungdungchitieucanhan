@@ -273,12 +273,38 @@ router.get('/sessions', authRequired, async (req, res, next) => {
 
 router.delete('/sessions/:id', authRequired, async (req, res, next) => {
   try {
-    const result = await prisma.authSession.updateMany({
+    const session = await prisma.authSession.findFirst({
       where: { id: req.params.id, userId: req.userId, revokedAt: null },
-      data: { revokedAt: new Date() }
+      select: { id: true }
     });
-    if (!result.count) return res.status(404).json({ message: 'Phiên đăng nhập không tồn tại' });
+    if (!session) return res.status(404).json({ message: 'Phiên đăng nhập không tồn tại' });
+    await prisma.$transaction([
+      prisma.authSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } }),
+      prisma.auditLog.create({ data: {
+        actorUserId: req.userId, action: 'security.session_revoked', targetType: 'auth_session', targetId: session.id,
+        metadata: { byCurrentSession: true, revokedCurrent: session.id === req.sessionId }
+      } })
+    ]);
     res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+router.post('/sessions/revoke-others', authRequired, async (req, res, next) => {
+  try {
+    const now = new Date();
+    const result = await prisma.$transaction(async (tx) => {
+      const revoked = await tx.authSession.updateMany({
+        where: { userId: req.userId, id: { not: req.sessionId }, revokedAt: null, expiresAt: { gt: now } },
+        data: { revokedAt: now }
+      });
+      await tx.auditLog.create({ data: {
+        actorUserId: req.userId, action: 'security.sessions_revoked_others',
+        targetType: 'auth_session', targetId: req.sessionId,
+        metadata: { revokedSessions: revoked.count }
+      } });
+      return revoked;
+    });
+    res.json({ message: 'Đã đăng xuất các thiết bị khác', revokedSessions: result.count });
   } catch (error) { next(error); }
 });
 
@@ -292,11 +318,18 @@ router.get('/me', authRequired, async (req, res, next) => {
 router.put('/me', authRequired, async (req, res, next) => {
   try {
     const data = z.object({ name: z.string().trim().min(2).max(100) }).strict().parse(req.body);
+    const previous = await prisma.user.findUnique({ where: { id: req.userId }, select: { name: true } });
     const user = await prisma.user.update({
       where: { id: req.userId },
       data,
       select: { id: true, name: true, email: true, avatar: true, role: true, emailVerifiedAt: true }
     });
+    if (previous?.name !== user.name) {
+      await prisma.auditLog.create({ data: {
+        actorUserId: req.userId, action: 'security.profile_name_changed', targetType: 'user', targetId: req.userId,
+        metadata: { changedFields: ['name'] }
+      } });
+    }
     res.json(serialize(user));
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Dữ liệu không hợp lệ' });
@@ -383,8 +416,16 @@ router.post('/reset-password', async (req, res, next) => {
     const password = await bcrypt.hash(data.password, 12);
     await prisma.$transaction([
       prisma.user.update({ where: { id: user.id }, data: { password } }),
-      prisma.authSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } })
+      prisma.authSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
+      prisma.auditLog.create({ data: {
+        actorUserId: user.id, action: 'security.password_reset', targetType: 'user', targetId: user.id,
+        metadata: { method: 'email_otp', sessionsRevoked: true }
+      } })
     ]);
+    await prisma.notification.create({ data: {
+      userId: user.id, kind: 'system', title: 'Mật khẩu đã được đặt lại',
+      body: 'Mật khẩu tài khoản vừa được đặt lại và tất cả phiên đăng nhập đã bị thu hồi. Nếu không phải bạn, hãy liên hệ hỗ trợ.'
+    } });
     res.json({ message: 'Mật khẩu đã được đặt lại. Hãy đăng nhập lại.' });
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Thông tin đặt lại mật khẩu không hợp lệ' });
@@ -403,14 +444,23 @@ router.put('/password', authRequired, async (req, res, next) => {
       return res.status(400).json({ message: 'Mật khẩu hiện tại không đúng' });
     }
     const password = await bcrypt.hash(newPassword, 12);
-    await prisma.$transaction([
-      prisma.user.update({ where: { id: user.id }, data: { password } }),
-      prisma.authSession.updateMany({
+    const revoked = await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { password } });
+      const result = await tx.authSession.updateMany({
         where: { userId: user.id, id: { not: req.sessionId }, revokedAt: null },
         data: { revokedAt: new Date() }
-      })
-    ]);
-    res.json({ message: 'Đã đổi mật khẩu và đăng xuất các phiên khác' });
+      });
+      await tx.auditLog.create({ data: {
+        actorUserId: user.id, action: 'security.password_changed', targetType: 'user', targetId: user.id,
+        metadata: { sessionsRevoked: result.count }
+      } });
+      await tx.notification.create({ data: {
+        userId: user.id, kind: 'system', title: 'Mật khẩu tài khoản đã thay đổi',
+        body: 'Mật khẩu vừa được thay đổi. Tất cả phiên đăng nhập khác đã bị thu hồi; nếu không phải bạn, hãy kiểm tra tài khoản ngay.'
+      } });
+      return result;
+    });
+    res.json({ message: 'Đã đổi mật khẩu và đăng xuất các phiên khác', revokedSessions: revoked.count });
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Thông tin đổi mật khẩu không hợp lệ' });
     next(error);
