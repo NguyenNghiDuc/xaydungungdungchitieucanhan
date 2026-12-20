@@ -117,3 +117,10 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - `404`: tài nguyên không tồn tại hoặc không thuộc tài khoản.
 - `409`: dữ liệu trùng hoặc xung đột ghi đồng thời.
 - `503`: Ollama/model hoặc dịch vụ phụ thuộc chưa sẵn sàng.
+
+
+### Smart financial notifications
+- Creating or editing an expense can generate an in-app budget threshold alert and a category spending anomaly alert.
+- A wallet balance below 100,000 VND can generate a low-balance alert after a transaction, wallet adjustment, transfer, or recurring transaction.
+- Category anomaly detection compares the current calendar month's spending with the average monthly spend across the previous three complete calendar months. It alerts at 150% or more when current spend is at least 100,000 VND.
+- Alert preferences are stored in `UserSettings.notificationPreferences`: `budget`, `wallet`, and `anomaly` can be toggled independently in Settings. Alerts are in-app notifications; email/push delivery is not included.
