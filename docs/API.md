@@ -213,6 +213,13 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Integration assertions bao gồm preview, apply, kiểm tra ngân sách được lưu và từ chối danh mục của tài khoản khác.
 
 
+### Trung tâm xử lý cảnh báo giao dịch
+- `GET /ai/agent/fraud-alerts?status=all&limit=50`: liệt kê cảnh báo đã lưu và thống kê chờ xử lý, đã xác nhận rủi ro, cảnh báo nhầm, giao dịch an toàn. Bộ lọc trạng thái: `pending`, `confirmed`, `false_positive`, `safe`, `all`.
+- Khi chạy `GET /ai/agent/fraud-detection`, tín hiệu mới được lưu vào RiskAlert theo fingerprint duy nhất của tài khoản; lần quét lại không ghi đè kết quả người dùng đã xử lý.
+- `PATCH /ai/agent/fraud-alerts/:id/review`: body gồm `status` (`confirmed`, `false_positive`, `safe`) và `note` tùy chọn tối đa 500 ký tự. Mỗi lần xử lý được ghi vào AuditLog.
+- Giao diện AIChat có trung tâm cảnh báo, bộ lọc, thống kê và thao tác xác nhận rủi ro/cảnh báo nhầm/an toàn.
+- Mọi truy vấn và cập nhật đều giới hạn theo userId; người dùng khác không thể xem hoặc xử lý cảnh báo. Việc xác nhận là đánh giá thủ công, không tự khóa ví hay thay đổi giao dịch.
+
 ### AI phát hiện giao dịch đáng ngờ
 - `GET /ai/agent/fraud-detection?days=90`: rà soát giao dịch chi VND trong 7–180 ngày, mặc định 90 ngày; tối đa 5.000 giao dịch.
 - Phát hiện khoản có thể trùng, chi tiêu cao hơn nhiều so với trung vị danh mục và nhiều giao dịch dồn dập trong 30 phút.
