@@ -365,6 +365,18 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   });
   assert.equal(foreignMonthlyBudget.response.status, 400);
 
+  const cashflowRisk = await request('/ai/agent/cashflow-risk', { token: tokenA });
+  assert.equal(cashflowRisk.response.status, 200);
+  assert.equal(cashflowRisk.data.currency, 'VND');
+  assert.equal(cashflowRisk.data.horizonDays, 30);
+  assert.ok(['critical', 'warning', 'stable'].includes(cashflowRisk.data.status));
+  assert.equal(cashflowRisk.data.daily.length, 30);
+  assert.equal(typeof cashflowRisk.data.summary.projectedEndingBalance, 'number');
+  const isolatedCashflowRisk = await request('/ai/agent/cashflow-risk', { token: tokenB });
+  assert.equal(isolatedCashflowRisk.response.status, 200);
+  assert.equal(isolatedCashflowRisk.data.daily.length, 30);
+  assert.equal(isolatedCashflowRisk.data.summary.openingBalance, 0);
+
   const weeklyPlan = await request('/ai/agent/weekly-plan', { token: tokenA });
   assert.equal(weeklyPlan.response.status, 200);
   assert.equal(weeklyPlan.data.currency, 'VND');
