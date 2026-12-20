@@ -10,7 +10,8 @@ export default function Reports() {
   const now = new Date();
   const [range, setRange] = useState({ from: dateInput(new Date(now.getFullYear(), now.getMonth(), 1)), to: dateInput(now) });
   const [report, setReport] = useState(null);
-  const [comparison, setComparison] = useState([]);\n  const [anomalies, setAnomalies] = useState([]);
+  const [comparison, setComparison] = useState([]);
+  const [anomalies, setAnomalies] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const load = async () => {
@@ -21,7 +22,9 @@ export default function Reports() {
       });
       setReport(data);
       const comparisonResponse = await api.get('/reports/monthly-comparison', { params: { months: 6 } });
-      setComparison(comparisonResponse.data.months || []);\n      const anomalyResponse = await api.get('/reports/spending-anomalies');\n      setAnomalies(anomalyResponse.data.anomalies || []);
+      setComparison(comparisonResponse.data.months || []);
+      const anomalyResponse = await api.get('/reports/spending-anomalies');
+      setAnomalies(anomalyResponse.data.anomalies || []);
     } catch (failure) { setError(failure.response?.data?.message || 'Không thể tải báo cáo'); }
   };
   useEffect(() => { load(); }, []);
