@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 
 const initialSettings = {
   theme: 'light', language: 'vi', currency: 'VND', dateFormat: 'dd/MM/yyyy',
-  notificationPreferences: { budget: true, goal: true, debt: true, transaction: true, recurring: true, system: true }
+  notificationPreferences: { budget: true, goal: true, debt: true, transaction: true, recurring: true, system: true, wallet: true, anomaly: true, weekly: true, daily: false }
 };
 
 export default function Settings() {
@@ -12,6 +12,11 @@ export default function Settings() {
   const [profile, setProfile] = useState({ name: user?.name || '' });
   const [settings, setSettings] = useState(initialSettings);
   const [sessions, setSessions] = useState([]);
+  const [securityActivity, setSecurityActivity] = useState([]);
+  const [securityRisk, setSecurityRisk] = useState(null);
+  const [twoFactorPassword, setTwoFactorPassword] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [twoFactorAction, setTwoFactorAction] = useState('');
   const [code, setCode] = useState('');
   const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '' });
   const [avatarUrl, setAvatarUrl] = useState('');
@@ -19,12 +24,16 @@ export default function Settings() {
   const [error, setError] = useState('');
 
   const loadSessions = () => api.get('/auth/sessions').then(({ data }) => setSessions(data));
+  const loadSecurityActivity = () => api.get('/auth/security/activity').then(({ data }) => setSecurityActivity(data));
+  const loadSecurityRisk = () => api.get('/auth/security/risk').then(({ data }) => setSecurityRisk(data));
   useEffect(() => {
     api.get('/settings').then(({ data }) => {
       setSettings({ ...initialSettings, ...data, notificationPreferences: { ...initialSettings.notificationPreferences, ...data.notificationPreferences } });
       document.documentElement.dataset.theme = data.theme || 'light';
     }).catch((failure) => setError(failure.response?.data?.message || 'Không thể tải cài đặt'));
     loadSessions().catch((failure) => setError(failure.response?.data?.message || 'Không thể tải phiên đăng nhập'));
+    loadSecurityActivity().catch(() => setSecurityActivity([]));
+    loadSecurityRisk().catch(() => setSecurityRisk(null));
     if (user?.avatar) {
       api.get(user.avatar.replace('/api', ''), { responseType: 'blob' })
         .then(({ data }) => setAvatarUrl(URL.createObjectURL(data)))
@@ -81,12 +90,43 @@ export default function Settings() {
       await api.put('/auth/password', passwords);
       setPasswords({ currentPassword: '', newPassword: '' });
       await loadSessions();
+      await loadSecurityActivity();
+      await loadSecurityRisk();
     }, 'Đã đổi mật khẩu');
   };
-  const revokeSession = (id) => save(async () => {
-    await api.delete(`/auth/sessions/${id}`);
-    await loadSessions();
-  }, 'Đã thu hồi phiên đăng nhập');
+  const revokeSession = (id) => {
+    if (!window.confirm('Đăng xuất thiết bị này? Thiết bị sẽ cần đăng nhập lại.')) return;
+    return save(async () => {
+      await api.delete(`/auth/sessions/${id}`);
+      await Promise.all([loadSessions(), loadSecurityActivity(), loadSecurityRisk()]);
+    }, 'Đã thu hồi phiên đăng nhập');
+  };
+  const requestTwoFactorChange = async (action) => {
+    await save(async () => {
+      await api.post('/auth/security/2fa/request', { currentPassword: twoFactorPassword, action });
+      setTwoFactorAction(action);
+      setTwoFactorPassword('');
+      setTwoFactorCode('');
+    }, 'Đã gửi mã OTP tới email của bạn');
+  };
+  const verifyTwoFactorChange = async (event) => {
+    event.preventDefault();
+    await save(async () => {
+      const { data } = await api.post('/auth/security/2fa/verify', { code: twoFactorCode, action: twoFactorAction });
+      updateUser({ twoFactorEnabled: data.twoFactorEnabled });
+      setTwoFactorAction('');
+      setTwoFactorCode('');
+      await loadSecurityActivity();
+    }, 'Đã cập nhật xác thực hai bước');
+  };
+  const revokeOtherSessions = () => {
+    if (!window.confirm('Đăng xuất tất cả thiết bị khác? Phiên hiện tại vẫn được giữ.')) return;
+    return save(async () => {
+      const { data } = await api.post('/auth/sessions/revoke-others');
+      await Promise.all([loadSessions(), loadSecurityActivity(), loadSecurityRisk()]);
+      setMessage(`Đã đăng xuất ${data.revokedSessions} thiết bị khác`);
+    }, 'Đã đăng xuất các thiết bị khác');
+  };
   const deleteAccount = async () => {
     const password = window.prompt('Nhập mật khẩu để xác nhận xóa toàn bộ tài khoản và dữ liệu');
     if (!password) return;
@@ -119,8 +159,13 @@ export default function Settings() {
           <label className="text-sm">Tiền tệ hiển thị<select className="input mt-1" value={settings.currency} onChange={(event) => changeSettings({ ...settings, currency: event.target.value })}>{['VND','USD','EUR','JPY'].map((currency) => <option key={currency}>{currency}</option>)}</select></label>
           <label className="text-sm">Định dạng ngày<select className="input mt-1" value={settings.dateFormat} onChange={(event) => changeSettings({ ...settings, dateFormat: event.target.value })}>{['dd/MM/yyyy','MM/dd/yyyy','yyyy-MM-dd'].map((format) => <option key={format}>{format}</option>)}</select></label>
         </div>
-        <div className="mt-4 flex flex-wrap gap-4">{Object.entries(settings.notificationPreferences).map(([kind, enabled]) => <label key={kind} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(event) => changeSettings({ ...settings, notificationPreferences: { ...settings.notificationPreferences, [kind]: event.target.checked } })}/>{kind}</label>)}</div>
+        <div className="mt-4 flex flex-wrap gap-4">{Object.entries(settings.notificationPreferences).map(([kind, enabled]) => <label key={kind} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(event) => changeSettings({ ...settings, notificationPreferences: { ...settings.notificationPreferences, [kind]: event.target.checked } })}/>{{ budget: 'Ngân sách', goal: 'Mục tiêu tiết kiệm', debt: 'Khoản nợ', transaction: 'Giao dịch', recurring: 'Giao dịch định kỳ', system: 'Hệ thống', wallet: 'Số dư ví thấp', anomaly: 'Chi tiêu bất thường', weekly: 'Cảnh báo & tổng kết tuần', daily: 'Nhắc ghi chi tiêu hằng ngày (tùy chọn)' }[kind] || kind}</label>)}</div>
         <button onClick={saveSettings} className="btn-primary mt-5">Lưu cài đặt</button>
+      </section>
+
+      <section className="card mt-5">
+        <div className="flex items-center justify-between gap-3"><div><h2 className="font-bold">Xác thực hai bước qua email</h2><p className="mt-1 text-xs text-slate-500">Khi bật, mỗi lần đăng nhập cần thêm mã OTP gửi tới email.</p></div><span className={user?.twoFactorEnabled ? 'rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700' : 'rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600'}>{user?.twoFactorEnabled ? 'Đang bật' : 'Đang tắt'}</span></div>
+        {!twoFactorAction ? <div className="mt-4 flex flex-wrap items-end gap-2"><label className="min-w-52 flex-1 text-sm">Mật khẩu hiện tại<input className="input mt-1" type="password" value={twoFactorPassword} onChange={(event) => setTwoFactorPassword(event.target.value)} placeholder="Nhập mật khẩu để xác nhận"/></label><button className="btn-primary" disabled={!twoFactorPassword} onClick={() => requestTwoFactorChange(user?.twoFactorEnabled ? 'disable' : 'enable')}>{user?.twoFactorEnabled ? 'Tắt xác thực 2 bước' : 'Bật xác thực 2 bước'}</button></div> : <form onSubmit={verifyTwoFactorChange} className="mt-4 flex flex-wrap gap-2"><input className="input max-w-44" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="Mã OTP 6 số" value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value)} required/><button className="btn-primary">Xác nhận {twoFactorAction === 'enable' ? 'bật' : 'tắt'}</button><button type="button" className="btn-secondary" onClick={() => setTwoFactorAction('')}>Hủy</button></form>}
       </section>
 
       <section className="card mt-5">
@@ -133,8 +178,44 @@ export default function Settings() {
       </section>
 
       <section className="card mt-5">
-        <h2 className="font-bold">Phiên đăng nhập đang hoạt động</h2>
-        <div className="mt-3 divide-y">{sessions.map((session) => <div key={session.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div className="text-sm"><p>{session.current ? 'Phiên hiện tại' : session.userAgent || 'Thiết bị khác'}</p><p className="text-xs text-slate-400">{new Date(session.createdAt).toLocaleString('vi-VN')} · hết hạn {new Date(session.expiresAt).toLocaleDateString('vi-VN')}</p></div><button onClick={() => revokeSession(session.id)} className="btn-secondary">Thu hồi</button></div>)}</div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="font-bold">Trung tâm bảo mật · Thiết bị đăng nhập</h2><p className="mt-1 text-xs text-slate-500">{sessions.length} phiên đang hoạt động · Phiên hiện tại được giữ khi đăng xuất thiết bị khác.</p></div>
+          {sessions.some((session) => !session.current) && <button onClick={revokeOtherSessions} className="btn-secondary">Đăng xuất thiết bị khác</button>}
+        </div>
+        <div className="mt-3 divide-y">{sessions.map((session) => <div key={session.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div className="min-w-0 text-sm">
+            <div className="flex flex-wrap items-center gap-2"><p className="break-all font-medium">{session.userAgent || 'Thiết bị không xác định'}</p>{session.current && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Đang dùng</span>}</div>
+            <p className="mt-1 text-xs text-slate-500">IP: {session.ipAddress || 'Không xác định'} · Đăng nhập: {new Date(session.createdAt).toLocaleString('vi-VN')}</p>
+            <p className="mt-1 text-xs text-slate-400">Phiên hết hạn: {new Date(session.expiresAt).toLocaleString('vi-VN')}</p>
+          </div>
+          {session.current ? <button onClick={() => logout()} className="btn-secondary">Đăng xuất</button> : <button onClick={() => revokeSession(session.id)} className="btn-secondary">Thu hồi thiết bị</button>}
+        </div>)}
+        {!sessions.length && <p className="py-3 text-sm text-slate-500">Không có phiên đăng nhập đang hoạt động.</p>}</div>
+      </section>
+
+      <section className="card mt-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-bold">Hoạt động bảo mật gần đây</h2>
+          <button onClick={() => save(async () => { await Promise.all([loadSecurityActivity(), loadSecurityRisk()]); }, 'Đã cập nhật hoạt động bảo mật')} className="btn-secondary">Làm mới</button>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">SafeSpend ghi nhận lần đăng nhập, thiết bị/IP mới và các lần nhập sai mật khẩu. IP có thể thay đổi theo mạng; cảnh báo là tín hiệu cần kiểm tra, không phải kết luận bị xâm nhập.</p>
+        {securityRisk && <div className={`mt-3 rounded-xl p-3 text-sm ${securityRisk.highRisk ? 'bg-amber-50 text-amber-800' : 'bg-slate-50 text-slate-700'}`}>
+          <p className="font-semibold">{securityRisk.highRisk ? 'Cần kiểm tra bảo mật' : 'Tổng quan rủi ro đăng nhập'}</p>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3"><div><strong>{securityRisk.failedAttempts24h}</strong><p className="text-xs">Lần nhập sai / 24h</p></div><div><strong>{securityRisk.distinctFailureIps24h}</strong><p className="text-xs">IP nhập sai</p></div><div><strong>{securityRisk.unfamiliarLogins30d}</strong><p className="text-xs">Thiết bị/IP lạ / 30 ngày</p></div><div><strong>{securityRisk.unusualTimeEvents30d || 0}</strong><p className="text-xs">Khung giờ lạ / 30 ngày</p></div></div>
+          {securityRisk.unusualLoginTime && <p className="mt-2 rounded-lg bg-amber-100 p-2 text-xs font-medium">Lượt đăng nhập gần nhất lúc {String(securityRisk.latestLoginHourUtc).padStart(2, '0')}:00 UTC chưa có trong lịch sử 90 ngày.</p>}
+          <p className="mt-2 text-xs">{securityRisk.message}</p>
+          <p className="mt-1 text-[11px] text-slate-500">Phân tích giờ dùng UTC và cần tối thiểu 5 lần đăng nhập trước; không tự khóa tài khoản.</p>
+        </div>}
+        <div className="mt-3 divide-y">
+          {securityActivity.length ? securityActivity.map((event) => <div key={event.id} className="py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={event.newDevice || event.newIp || event.failed || event.action?.includes('password') ? 'font-semibold text-amber-700' : 'font-medium'}>{event.failed ? 'Đăng nhập thất bại' : event.newDevice ? 'Đăng nhập từ thiết bị mới' : event.newIp ? 'Đăng nhập từ IP mới' : event.unusualLoginTime ? 'Đăng nhập vào khung giờ bất thường' : event.action === 'security.password_changed' ? 'Đã đổi mật khẩu' : event.action === 'security.password_reset' ? 'Đã đặt lại mật khẩu' : event.action === 'security.profile_name_changed' ? 'Đã thay đổi tên hồ sơ' : event.action === 'security.session_revoked' ? 'Đã thu hồi phiên đăng nhập' : event.action === 'security.sessions_revoked_others' ? 'Đã đăng xuất thiết bị khác' : event.action === 'security.two_factor_enabled' ? 'Đã bật xác thực hai bước' : event.action === 'security.two_factor_disabled' ? 'Đã tắt xác thực hai bước' : 'Đăng nhập tài khoản'}</span>
+              {event.current && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Phiên hiện tại</span>}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">{new Date(event.createdAt).toLocaleString('vi-VN')} · IP: {event.ipAddress || 'Không xác định'}</p>
+            <p className="mt-1 break-words text-xs text-slate-400">{event.userAgent || 'Không có thông tin trình duyệt'}</p>
+          </div>) : <p className="py-3 text-sm text-slate-500">Chưa có hoạt động bảo mật được ghi nhận.</p>}
+        </div>
       </section>
 
       <section className="card mt-5 border-red-100">

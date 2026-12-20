@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
 import { serialize } from '../utils/serialize.js';
 import { Prisma } from '@prisma/client';
-import { notifyBudgetThresholds } from '../services/notification.service.js';
+import { notifyBudgetThresholds, notifyLowWalletBalance, notifySpendingAnomaly } from '../services/notification.service.js';
 
 const router = Router();
 const amountSchema = z.coerce.number().finite().positive().max(9_999_999_999_999.99);
@@ -203,6 +203,44 @@ router.get('/transactions', async (req, res, next) => {
     }).json(serialize(items));
   } catch (error) { next(error); }
 });
+function median(values) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+async function assessTransactionRisk(userId, data) {
+  const wallet = await findOwnedWallet(userId, data.walletId);
+  if (!wallet) return { error: { status: 404, message: 'Ví không tồn tại' } };
+  const now = data.date || new Date();
+  const recentSince = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const rapidSince = new Date(now.getTime() - 10 * 60 * 1000);
+  const [recent, rapid, duplicate] = await Promise.all([
+    prisma.transaction.findMany({
+      where: { userId, walletId: data.walletId, type: 'expense', date: { gte: recentSince, lte: now }, ...(data.categoryId ? { categoryId: data.categoryId } : {}) },
+      select: { amount: true }, orderBy: { date: 'desc' }, take: 100
+    }),
+    prisma.transaction.count({ where: { userId, walletId: data.walletId, date: { gte: rapidSince, lte: now } } }),
+    prisma.transaction.findFirst({
+      where: { userId, walletId: data.walletId, type: data.type, amount: data.amount, date: { gte: new Date(now.getTime() - 5 * 60 * 1000), lte: new Date(now.getTime() + 5 * 60 * 1000) },
+        ...(data.merchant ? { merchant: data.merchant } : {}) },
+      select: { id: true, amount: true, merchant: true, date: true }
+    })
+  ]);
+  const amount = Number(data.amount);
+  const baseline = median(recent.map((item) => Number(item.amount)));
+  const signals = [];
+  if (duplicate) signals.push({ code: 'possible_duplicate', severity: 'high', message: 'Có giao dịch cùng số tiền và thông tin gần giống trong vòng 5 phút.' });
+  if (data.type === 'expense' && amount >= 1000000 && (!baseline || amount >= baseline * 4)) {
+    signals.push({ code: 'unusual_amount', severity: amount >= 5000000 ? 'high' : 'medium', message: baseline ? 'Số tiền cao bất thường so với giao dịch gần đây trong ví.' : 'Giao dịch có giá trị lớn; chưa đủ dữ liệu lịch sử để so sánh.' });
+  } else if (data.type === 'expense' && baseline >= 10000 && amount >= 100000 && amount >= baseline * 4) {
+    signals.push({ code: 'unusual_amount', severity: 'medium', message: 'Số tiền cao ít nhất 4 lần mức trung vị của các giao dịch cùng danh mục trong 30 ngày.' });
+  }
+  if (rapid >= 4) signals.push({ code: 'rapid_activity', severity: 'high', message: 'Có ít nhất 4 giao dịch trong ví trong 10 phút gần đây.' });
+  const level = signals.some((item) => item.severity === 'high') ? 'high' : signals.length ? 'medium' : 'normal';
+  return { requiredConfirmation: signals.length > 0, level, signals, context: { baselineMedian: baseline, recentTransactionCount: recent.length, transactionsInLast10Minutes: rapid, currency: wallet.currency } };
+}
 router.get('/transactions/:id', async (req, res, next) => {
   try {
     const transaction = await prisma.transaction.findFirst({
@@ -240,6 +278,15 @@ router.post('/transactions/check-duplicate', async (req, res, next) => {
     res.json({ duplicate: matches.length > 0, matches: serialize(matches) });
   } catch (error) { next(error); }
 });
+router.post('/transactions/risk-check', async (req, res, next) => {
+  try {
+    const data = z.object({ walletId: z.string().min(1), categoryId: z.string().nullable().optional(), type: z.enum(['income', 'expense']), amount: amountSchema, merchant: z.string().trim().max(120).nullable().optional(), date: dateSchema.optional() }).strict().parse(req.body);
+    if (data.categoryId && !(await findOwnedCategory(req.userId, data.categoryId, data.type))) return res.status(400).json({ message: 'Danh mục không hợp lệ' });
+    const risk = await assessTransactionRisk(req.userId, data);
+    if (risk.error) return res.status(risk.error.status).json({ message: risk.error.message });
+    res.json(risk);
+  } catch (error) { next(error); }
+});
 router.post('/transactions', async (req, res, next) => {
   try {
     const data = z.object({
@@ -250,7 +297,8 @@ router.post('/transactions', async (req, res, next) => {
       note: z.string().trim().max(500).nullable().optional(),
       merchant: z.string().trim().max(120).nullable().optional(),
       date: dateSchema.optional(),
-      aiClassified: z.boolean().optional()
+      aiClassified: z.boolean().optional(),
+      riskAcknowledged: z.boolean().optional()
     }).strict().parse(req.body);
     if (!(await findOwnedWallet(req.userId, data.walletId))) {
       return res.status(404).json({ message: 'Ví không tồn tại' });
@@ -258,8 +306,14 @@ router.post('/transactions', async (req, res, next) => {
     if (data.categoryId && !(await findOwnedCategory(req.userId, data.categoryId, data.type))) {
       return res.status(400).json({ message: 'Danh mục không hợp lệ với tài khoản hoặc loại giao dịch' });
     }
-    const transaction =     await prisma.$transaction(async (tx) => {
-      const created = await tx.transaction.create({ data: { ...data, userId: req.userId } });
+    const risk = await assessTransactionRisk(req.userId, data);
+    if (risk.requiredConfirmation && !data.riskAcknowledged) {
+      return res.status(409).json({ code: 'TRANSACTION_RISK_CONFIRMATION_REQUIRED', message: 'Giao dịch có dấu hiệu bất thường. Vui lòng kiểm tra và xác nhận trước khi lưu.', risk });
+    }
+    const transactionData = { ...data };
+    delete transactionData.riskAcknowledged;
+    const transaction = await prisma.$transaction(async (tx) => {
+      const created = await tx.transaction.create({ data: { ...transactionData, userId: req.userId } });
       if (data.type === 'expense') {
         const debited = await tx.wallet.updateMany({
           where: { id: data.walletId, userId: req.userId, balance: { gte: data.amount } },
@@ -269,8 +323,10 @@ router.post('/transactions', async (req, res, next) => {
       } else {
         await tx.wallet.update({ where: { id: data.walletId }, data: { balance: { increment: data.amount } } });
       }
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: data.walletId, now: created.date });
       if (data.categoryId && data.type === 'expense') {
         await notifyBudgetThresholds(tx, { userId: req.userId, categoryId: data.categoryId, transactionDate: created.date });
+        await notifySpendingAnomaly(tx, { userId: req.userId, categoryId: data.categoryId, transactionDate: created.date });
       }
       return created;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -321,8 +377,10 @@ router.put('/transactions/:id', async (req, res, next) => {
       } else {
         await tx.wallet.update({ where: { id: updated.walletId }, data: { balance: { increment: updated.amount } } });
       }
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: updated.walletId });
       if (updated.categoryId && updated.type === 'expense') {
         await notifyBudgetThresholds(tx, { userId: req.userId, categoryId: updated.categoryId, transactionDate: updated.date });
+        await notifySpendingAnomaly(tx, { userId: req.userId, categoryId: updated.categoryId, transactionDate: updated.date });
       }
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     res.json(serialize(await prisma.transaction.findUnique({

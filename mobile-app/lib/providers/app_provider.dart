@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../services/api_service.dart';
+import '../services/push_notification_service.dart';
 
 class AppProvider extends ChangeNotifier {
   final _storage = const FlutterSecureStorage();
@@ -25,6 +26,7 @@ class AppProvider extends ChangeNotifier {
         }
       }
     }
+    if (token != null) await PushNotificationService.instance.initialize(api);
     loading = false;
     notifyListeners();
   }
@@ -36,6 +38,7 @@ class AppProvider extends ChangeNotifier {
     user = Map<String, dynamic>.from(data['user']);
     await _storage.write(key: 'token', value: token);
     await _storage.write(key: 'refreshToken', value: refreshToken);
+    await PushNotificationService.instance.initialize(api);
     notifyListeners();
   }
 
@@ -46,11 +49,13 @@ class AppProvider extends ChangeNotifier {
     user = Map<String, dynamic>.from(data['user']);
     await _storage.write(key: 'token', value: token);
     await _storage.write(key: 'refreshToken', value: refreshToken);
+    await PushNotificationService.instance.initialize(api);
     notifyListeners();
   }
 
   Future<void> logout() async {
     try {
+      await PushNotificationService.instance.unregister(api);
       if (token != null) await api.logout();
     } catch (_) {}
     await _storage.delete(key: 'token');

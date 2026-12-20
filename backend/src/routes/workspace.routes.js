@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
 import { serialize } from '../utils/serialize.js';
-import { createNotification, notifyBudgetThresholds } from '../services/notification.service.js';
+import { createNotification, notifyBudgetThresholds, notifyLowWalletBalance } from '../services/notification.service.js';
 
 const router = Router();
 const amount = z.coerce.number().finite().positive().max(9_999_999_999_999.99);
@@ -62,6 +62,7 @@ router.post('/wallets/transfers', async (req, res, next) => {
       });
       if (!debited.count) throw Object.assign(new Error('Số dư ví không đủ'), { status: 409 });
       await tx.wallet.update({ where: { id: to.id }, data: { balance: { increment: data.amount } } });
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: from.id, now: data.transferredAt || new Date() });
       return tx.walletTransfer.create({
         data: {
           userId: req.userId,
@@ -127,6 +128,7 @@ router.post('/wallets/:id/adjustments', async (req, res, next) => {
       } else {
         await tx.wallet.update({ where: { id: wallet.id }, data: { balance: { increment: data.amount } } });
       }
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: wallet.id, now: data.date || new Date() });
       await createNotification(tx, {
         userId: req.userId,
         kind: 'transaction',
@@ -228,14 +230,39 @@ router.get('/recurring/:id/runs', async (req, res, next) => {
 
 router.get('/goals', async (req, res, next) => {
   try {
-    const goals = await prisma.savingGoal.findMany({ where: { userId: req.userId }, include: { contributions: { orderBy: { createdAt: 'desc' }, take: 5 } }, orderBy: { createdAt: 'desc' } });
-    res.json(serialize(goals.map((goal) => ({
-      ...goal,
-      progress: Math.min(100, Number(goal.savedAmount) / Number(goal.targetAmount) * 100),
-      dailyRequired: goal.deadline
-        ? Math.max(0, (Number(goal.targetAmount) - Number(goal.savedAmount)) / Math.max(1, Math.ceil((goal.deadline - new Date()) / 86400000)))
-        : null
-    }))));
+    const now = new Date();
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000);
+    const goals = await prisma.savingGoal.findMany({
+      where: { userId: req.userId },
+      include: { contributions: { where: { createdAt: { gte: thirtyDaysAgo } }, orderBy: { createdAt: 'desc' } } },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json(serialize(goals.map((goal) => {
+      const remainingAmount = Math.max(0, Number(goal.targetAmount) - Number(goal.savedAmount));
+      const daysRemaining = goal.deadline
+        ? Math.max(0, Math.ceil((new Date(goal.deadline).getTime() - now.getTime()) / 86400000))
+        : null;
+      const dailyRequired = daysRemaining !== null && remainingAmount > 0
+        ? remainingAmount / Math.max(1, daysRemaining)
+        : null;
+      const recentSaved = goal.contributions.reduce((sum, item) => sum + Number(item.amount), 0);
+      const recentDailyAverage = recentSaved / 30;
+      const projectedByDeadline = daysRemaining === null ? null
+        : Number(goal.savedAmount) + recentDailyAverage * daysRemaining;
+      return {
+        ...goal,
+        progress: Math.min(100, Number(goal.savedAmount) / Number(goal.targetAmount) * 100),
+        remainingAmount,
+        daysRemaining,
+        dailyRequired,
+        monthlyRequired: dailyRequired === null ? null : dailyRequired * 30,
+        recentSaved,
+        recentDailyAverage,
+        projectedByDeadline,
+        atRisk: goal.status === 'active' && remainingAmount > 0 && daysRemaining !== null
+          && (daysRemaining === 0 || projectedByDeadline < Number(goal.targetAmount))
+      };
+    })));
   } catch (error) { next(error); }
 });
 
@@ -394,6 +421,7 @@ router.post('/debts/:id/payments', async (req, res, next) => {
       } else {
         await tx.wallet.update({ where: { id: wallet.id }, data: { balance: { increment: data.amount } } });
       }
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: wallet.id });
       const paidAmount = Number(debt.paidAmount) + data.amount;
       const updatedDebt = await tx.debt.update({
         where: { id: debt.id },

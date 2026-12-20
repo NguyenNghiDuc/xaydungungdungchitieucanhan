@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
+import { runGoalReminders } from '../src/services/recurring.service.js';
+import { runSmartFinanceReminders } from '../src/services/smart-finance-reminder.service.js';
 
 const prisma = new PrismaClient();
 const api = process.env.TEST_API_URL || 'http://localhost:4000/api';
@@ -78,10 +80,43 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(badLogin.response.status, 401);
   const login = await request('/auth/login', {
     method: 'POST',
-    body: { email: emailA, password: 'a-strong-password' }
+    body: { email: emailA, password: 'a-strong-password' },
+    headers: { 'User-Agent': 'SafeSpend Integration New Device/1.0' }
   });
   assert.equal(login.response.status, 200);
+  const newDeviceActivity = await request('/auth/security/activity', { token: login.data.accessToken });
+  assert.equal(newDeviceActivity.response.status, 200);
+  assert.ok(newDeviceActivity.data.some((event) => event.newDevice === true));
+  assert.ok(newDeviceActivity.data.some((event) => event.failed === true));
+  const loginRisk = await request('/auth/security/risk', { token: login.data.accessToken });
+  assert.equal(loginRisk.response.status, 200);
+  assert.ok(loginRisk.data.failedAttempts24h >= 1);
+  assert.equal(loginRisk.data.level, 'review');
+  assert.ok(Array.isArray(loginRisk.data.signals));
+  assert.equal(typeof loginRisk.data.unusualLoginTime, 'boolean');
+  assert.equal(loginRisk.data.loginHistoryDays, 90);
+  const newDeviceAlert = await request('/notifications', { token: login.data.accessToken });
+  assert.ok(newDeviceAlert.data.some((item) => item.title === 'Đăng nhập từ thiết bị mới'));
+  const activeSessions = await request('/auth/sessions', { token: login.data.accessToken });
+  assert.equal(activeSessions.response.status, 200);
+  assert.ok(activeSessions.data.some((session) => session.current));
   assert.equal(login.data.user.id, userAId);
+
+  const revokeOthers = await request('/auth/sessions/revoke-others', {
+    token: tokenA, method: 'POST'
+  });
+  assert.equal(revokeOthers.response.status, 200);
+  assert.ok(revokeOthers.data.revokedSessions >= 1);
+  const sessionsAfterRevoke = await request('/auth/sessions', { token: tokenA });
+  assert.equal(sessionsAfterRevoke.response.status, 200);
+  assert.equal(sessionsAfterRevoke.data.length, 1);
+  assert.equal(sessionsAfterRevoke.data[0].current, true);
+  const revokedDeviceRefresh = await request('/auth/refresh', {
+    method: 'POST', body: { refreshToken: login.data.refreshToken }
+  });
+  assert.equal(revokedDeviceRefresh.response.status, 401);
+  const securityAfterRevoke = await request('/auth/security/activity', { token: tokenA });
+  assert.ok(securityAfterRevoke.data.some((event) => event.action === 'security.sessions_revoked_others'));
 
   const refreshed = await request('/auth/refresh', {
     method: 'POST',
@@ -142,11 +177,66 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(createdTransaction.response.status, 201);
   transactionId = createdTransaction.data.id;
   assert.equal(Number(createdTransaction.data.wallet.balance), 900);
+  const transactionRisk = await request('/transactions/risk-check', {
+    token: tokenA, method: 'POST',
+    body: { walletId: walletA.id, categoryId: expenseCategory.id, type: 'expense', amount: 1000000, merchant: 'Risk test', date: new Date().toISOString() }
+  });
+  assert.equal(transactionRisk.response.status, 200);
+  assert.equal(transactionRisk.data.requiredConfirmation, true);
+  assert.ok(transactionRisk.data.signals.some((signal) => signal.code === 'unusual_amount'));
+  const unconfirmedRiskyTransaction = await request('/transactions', {
+    token: tokenA, method: 'POST',
+    body: { walletId: walletA.id, categoryId: expenseCategory.id, type: 'expense', amount: 1000000, merchant: 'Risk test', date: new Date().toISOString() }
+  });
+  assert.equal(unconfirmedRiskyTransaction.response.status, 409);
+  assert.equal(unconfirmedRiskyTransaction.data.code, 'TRANSACTION_RISK_CONFIRMATION_REQUIRED');
+  const lowBalanceAlerts = await request('/notifications', { token: tokenA });
+  assert.ok(lowBalanceAlerts.data.some((item) => item.kind === 'wallet' && item.title === 'Số dư ví sắp cạn'));
 
   const dashboard = await request('/dashboard', { token: tokenA });
   assert.equal(dashboard.response.status, 200);
   assert.equal(dashboard.data.expense, 100);
-  assert.equal(dashboard.data.balance, 900);
+  assert.equal(dashboard.data.balance, 900);\n\n  const forecast = await request('/forecast', { token: tokenA });\n  assert.equal(forecast.response.status, 200);\n  assert.equal(forecast.data.currentBalance, 900);\n  assert.equal(forecast.data.actual.expense, 100);\n  assert.equal(forecast.data.confidence, 'insufficient');\n  assert.equal(forecast.data.projected.endingBalance, 900);
+  const financialHealth = await request('/financial-health', { token: tokenA });
+  assert.equal(financialHealth.response.status, 200);
+  assert.equal(financialHealth.data.currency, 'VND');
+  assert.equal(financialHealth.data.components.length, 5);
+  assert.equal(financialHealth.data.coverage.totalComponents, 5);
+  assert.equal(typeof financialHealth.data.recommendations[0], 'string');
+  const isolatedHealth = await request('/financial-health', { token: tokenB });
+  assert.equal(isolatedHealth.response.status, 200);
+  assert.equal(isolatedHealth.data.metrics.balance, 0);
+  assert.equal(isolatedHealth.data.coverage.incomeTransactions, 0);
+\n  const isolatedForecast = await request('/forecast', { token: tokenB });\n  assert.equal(isolatedForecast.response.status, 200);\n  assert.equal(isolatedForecast.data.currentBalance, 0);
+
+  const futureDate = (days) => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return date.toISOString();
+  };
+  const recurringCashflow = await request('/recurring', {
+    token: tokenA,
+    method: 'POST',
+    body: { walletId: walletA.id, categoryId: incomeCategory.id, type: 'income', amount: 500, frequency: 'monthly', startAt: futureDate(5), note: 'Scheduled salary' }
+  });
+  assert.equal(recurringCashflow.response.status, 201);
+  const dueDebt = await request('/debts', {
+    token: tokenA,
+    method: 'POST',
+    body: { type: 'payable', counterparty: 'Cashflow test lender', principal: 200, dueAt: futureDate(8) }
+  });
+  assert.equal(dueDebt.response.status, 201);
+  const cashflow = await request('/cashflow?days=30', { token: tokenA });
+  assert.equal(cashflow.response.status, 200);
+  assert.equal(cashflow.data.events.length, 2);
+  assert.equal(cashflow.data.projectedIncome, 500);
+  assert.equal(cashflow.data.projectedExpense, 200);
+  assert.equal(cashflow.data.projectedEndingBalance, 1200);
+  assert.ok(cashflow.data.daily.length === 30);
+  const isolatedCashflow = await request('/cashflow?days=30', { token: tokenB });
+  assert.equal(isolatedCashflow.response.status, 200);
+  assert.equal(isolatedCashflow.data.events.length, 0);
+  assert.equal(isolatedCashflow.data.projectedEndingBalance, 0);
 
   const filtered = await request('/transactions?type=expense&search=Integration', { token: tokenA });
   assert.equal(filtered.response.status, 200);
@@ -211,7 +301,7 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   const goal = await request('/goals', {
     token: tokenA,
     method: 'POST',
-    body: { name: 'Emergency fund', targetAmount: 500 }
+    body: { name: 'Emergency fund', targetAmount: 500, deadline: new Date(Date.now() + 7 * 86400000).toISOString() }
   });
   assert.equal(goal.response.status, 201);
   const contribution = await request(`/goals/${goal.data.id}/contributions`, {
@@ -221,6 +311,14 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   });
   assert.equal(contribution.response.status, 201);
   assert.equal(Number(contribution.data.goal.savedAmount), 50);
+  const goalOverview = await request('/goals', { token: tokenA });
+  assert.equal(goalOverview.response.status, 200);
+  assert.equal(Number(goalOverview.data[0].savedAmount), 50);
+  assert.equal(Number(goalOverview.data[0].remainingAmount), 450);
+  assert.equal(Number(goalOverview.data[0].recentSaved), 50);
+  await runGoalReminders();
+  const goalReminder = await request('/notifications', { token: tokenA });
+  assert.ok(goalReminder.data.some((item) => item.kind === 'goal' && item.title === 'Mục tiêu còn 7 ngày'));
   const foreignGoal = await request(`/goals/${goal.data.id}/contributions`, {
     token: tokenB,
     method: 'POST',
@@ -255,6 +353,166 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   invalidOcrType.append('image', new Blob(['not an image'], { type: 'text/plain' }), 'receipt.txt');
   const rejectedOcr = await request('/ai/ocr', { token: tokenA, method: 'POST', body: invalidOcrType });
   assert.equal(rejectedOcr.response.status, 400);
+
+  const aiConversation = await request('/ai/conversations', { token: tokenA, method: 'POST', body: { title: 'Kế hoạch tiết kiệm' } });
+  assert.equal(aiConversation.response.status, 201);
+  const aiConversationRead = await request(`/ai/conversations/${aiConversation.data.id}`, { token: tokenA });
+  assert.equal(aiConversationRead.response.status, 200);
+  assert.equal(aiConversationRead.data.title, 'Kế hoạch tiết kiệm');
+  const foreignAiConversation = await request(`/ai/conversations/${aiConversation.data.id}`, { token: tokenB });
+  assert.equal(foreignAiConversation.response.status, 404);
+  const aiConversationDelete = await request(`/ai/conversations/${aiConversation.data.id}`, { token: tokenA, method: 'DELETE' });
+  assert.equal(aiConversationDelete.response.status, 204);
+
+  const agentInsights = await request('/ai/agent/insights', { token: tokenA });
+  assert.equal(agentInsights.response.status, 200);
+  assert.equal(agentInsights.data.currency, 'VND');
+  assert.ok(Array.isArray(agentInsights.data.insights));
+  const fraudDetection = await request('/ai/agent/fraud-detection', { token: tokenA });
+  assert.equal(fraudDetection.response.status, 200);
+  assert.equal(fraudDetection.data.currency, 'VND');
+  assert.equal(fraudDetection.data.periodDays, 90);
+  assert.ok(Array.isArray(fraudDetection.data.signals));
+  assert.equal(typeof fraudDetection.data.summary.possibleDuplicates, 'number');
+  const seededRiskAlert = await prisma.riskAlert.create({
+    data: {
+      userId: userAId, fingerprint: 'integration-risk-alert-' + suffix,
+      type: 'possible_duplicate', severity: 'high',
+      title: 'Cảnh báo giao dịch trùng kiểm thử',
+      detail: 'Hai giao dịch giống nhau cần xác minh.',
+      recommendation: 'Đối chiếu lịch sử ngân hàng.',
+      confidence: 0.85, transactions: [{ id: transactionId, amount: 120000 }]
+    }
+  });
+  const riskAlertCenter = await request('/ai/agent/fraud-alerts', { token: tokenA });
+  assert.equal(riskAlertCenter.response.status, 200);
+  assert.ok(riskAlertCenter.data.summary.pending >= 1);
+  assert.ok(riskAlertCenter.data.alerts.some((item) => item.id === seededRiskAlert.id));
+  const reviewedRiskAlert = await request('/ai/agent/fraud-alerts/' + seededRiskAlert.id + '/review', {
+    token: tokenA, method: 'PATCH', body: { status: 'false_positive', note: 'Đã đối chiếu, hai khoản khác nhau.' }
+  });
+  assert.equal(reviewedRiskAlert.response.status, 200);
+  assert.equal(reviewedRiskAlert.data.status, 'false_positive');
+  const riskAlertSummaryAfterReview = await request('/ai/agent/fraud-alerts', { token: tokenA });
+  assert.ok(riskAlertSummaryAfterReview.data.summary.falsePositive >= 1);
+  const foreignRiskAlertReview = await request('/ai/agent/fraud-alerts/' + seededRiskAlert.id + '/review', {
+    token: tokenB, method: 'PATCH', body: { status: 'safe' }
+  });
+  assert.equal(foreignRiskAlertReview.response.status, 404);
+  const invalidRiskAlertReview = await request('/ai/agent/fraud-alerts/' + seededRiskAlert.id + '/review', {
+    token: tokenA, method: 'PATCH', body: { status: 'delete' }
+  });
+  assert.equal(invalidRiskAlertReview.response.status, 400);
+  const isolatedFraudDetection = await request('/ai/agent/fraud-detection', { token: tokenB });
+  assert.equal(isolatedFraudDetection.response.status, 200);
+  assert.equal(isolatedFraudDetection.data.summary.transactionsAnalyzed, 0);
+  const invalidFraudWindow = await request('/ai/agent/fraud-detection?days=500', { token: tokenA });
+  assert.equal(invalidFraudWindow.response.status, 400);
+  const isolatedAgentInsights = await request('/ai/agent/insights', { token: tokenB });
+  assert.equal(isolatedAgentInsights.response.status, 200);
+  assert.equal(isolatedAgentInsights.data.currentBalanceVnd, 0);
+  const scenario = await request('/ai/agent/simulate', {
+    token: tokenA, method: 'POST',
+    body: { incomeChangePercent: 10, expenseChangePercent: -5, months: 3 }
+  });
+  assert.equal(scenario.response.status, 200);
+  assert.equal(scenario.data.projection.length, 3);
+  assert.equal(scenario.data.assumptions.incomeChangePercent, 10);
+  const invalidScenario = await request('/ai/agent/simulate', {
+    token: tokenA, method: 'POST',
+    body: { incomeChangePercent: 500, expenseChangePercent: 0, months: 3 }
+  });
+  assert.equal(invalidScenario.response.status, 400);
+
+  const savingsAnalysis = await request('/ai/agent/savings-opportunities', { token: tokenA });
+  assert.equal(savingsAnalysis.response.status, 200);
+  assert.equal(savingsAnalysis.data.currency, 'VND');
+  assert.ok(Array.isArray(savingsAnalysis.data.opportunities));
+  assert.equal(typeof savingsAnalysis.data.summary.estimatedMonthlySavingsIfCut10Percent, 'number');
+  const isolatedSavingsAnalysis = await request('/ai/agent/savings-opportunities', { token: tokenB });
+  assert.equal(isolatedSavingsAnalysis.response.status, 200);
+  assert.ok(Array.isArray(isolatedSavingsAnalysis.data.recommendations));
+
+  const monthlyBudgetPlan = await request('/ai/agent/monthly-budget-plan', { token: tokenA });
+  assert.equal(monthlyBudgetPlan.response.status, 200);
+  assert.equal(monthlyBudgetPlan.data.currency, 'VND');
+  assert.ok(Array.isArray(monthlyBudgetPlan.data.suggestions));
+  const appliedMonthlyBudgets = await request('/ai/agent/monthly-budget-plan/apply', {
+    token: tokenA, method: 'POST',
+    body: { budgets: [{ categoryId: expenseCategory.id, amount: 250000 }] }
+  });
+  assert.equal(appliedMonthlyBudgets.response.status, 200);
+  assert.equal(appliedMonthlyBudgets.data.applied, 1);
+  const ownBudgetsAfterApply = await request('/budgets', { token: tokenA });
+  assert.ok(ownBudgetsAfterApply.data.some((item) => item.categoryId === expenseCategory.id && Number(item.amount) === 250000));
+  const foreignMonthlyBudget = await request('/ai/agent/monthly-budget-plan/apply', {
+    token: tokenA, method: 'POST',
+    body: { budgets: [{ categoryId: categoriesB.data[0].id, amount: 100000 }] }
+  });
+  assert.equal(foreignMonthlyBudget.response.status, 400);
+
+  const optimizationPlan = await request('/ai/agent/financial-optimization', { token: tokenA });
+  assert.equal(optimizationPlan.response.status, 200);
+  assert.equal(optimizationPlan.data.currency, 'VND');
+  assert.ok(Array.isArray(optimizationPlan.data.allocation));
+  assert.ok(optimizationPlan.data.allocation.some((item) => item.key === 'emergency'));
+  const isolatedOptimization = await request('/ai/agent/financial-optimization', { token: tokenB });
+  assert.equal(isolatedOptimization.response.status, 200);
+  assert.equal(isolatedOptimization.data.summary.openingBalance, 0);
+  const optimizationScenario = await request('/ai/agent/financial-optimization/simulate', {
+    token: tokenA, method: 'POST',
+    body: { flexibleCutPercent: 15, essentialCutPercent: 0, extraDebtPayment: 50, months: 3 }
+  });
+  assert.equal(optimizationScenario.response.status, 200);
+  assert.equal(optimizationScenario.data.projection.length, 3);
+  const invalidOptimizationScenario = await request('/ai/agent/financial-optimization/simulate', {
+    token: tokenA, method: 'POST',
+    body: { flexibleCutPercent: 100, essentialCutPercent: 0, extraDebtPayment: 0, months: 3 }
+  });
+  assert.equal(invalidOptimizationScenario.response.status, 400);
+  const appliedOptimization = await request('/ai/agent/financial-optimization/apply', {
+    token: tokenA, method: 'POST',
+    body: { budgets: [{ categoryId: expenseCategory.id, amount: 175000 }] }
+  });
+  assert.equal(appliedOptimization.response.status, 200);
+  assert.equal(appliedOptimization.data.applied, 1);
+  const foreignOptimization = await request('/ai/agent/financial-optimization/apply', {
+    token: tokenA, method: 'POST',
+    body: { budgets: [{ categoryId: categoriesB.data[0].id, amount: 100000 }] }
+  });
+  assert.equal(foreignOptimization.response.status, 400);
+
+  const cashflowRisk = await request('/ai/agent/cashflow-risk', { token: tokenA });
+  assert.equal(cashflowRisk.response.status, 200);
+  assert.equal(cashflowRisk.data.currency, 'VND');
+  assert.equal(cashflowRisk.data.horizonDays, 30);
+  assert.ok(['critical', 'warning', 'stable'].includes(cashflowRisk.data.status));
+  assert.equal(cashflowRisk.data.daily.length, 30);
+  assert.equal(typeof cashflowRisk.data.summary.projectedEndingBalance, 'number');
+  const isolatedCashflowRisk = await request('/ai/agent/cashflow-risk', { token: tokenB });
+  assert.equal(isolatedCashflowRisk.response.status, 200);
+  assert.equal(isolatedCashflowRisk.data.daily.length, 30);
+  assert.equal(isolatedCashflowRisk.data.summary.openingBalance, 0);
+
+  const weeklyPlan = await request('/ai/agent/weekly-plan', { token: tokenA });
+  assert.equal(weeklyPlan.response.status, 200);
+  assert.equal(weeklyPlan.data.currency, 'VND');
+  assert.equal(weeklyPlan.data.days.length, 7);
+  assert.equal(weeklyPlan.data.plan.dailySpendingLimit, null);
+  const isolatedWeeklyPlan = await request('/ai/agent/weekly-plan', { token: tokenB });
+  assert.equal(isolatedWeeklyPlan.response.status, 200);
+  assert.equal(isolatedWeeklyPlan.data.days.length, 7);
+
+  const savedReminderSettings = await request('/settings', {
+    token: tokenB, method: 'PUT',
+    body: { notificationPreferences: { daily: true, weekly: true } }
+  });
+  assert.equal(savedReminderSettings.response.status, 200);
+  assert.equal(savedReminderSettings.data.notificationPreferences.daily, true);
+  await runSmartFinanceReminders(new Date('2026-12-20T13:30:00.000Z'));
+  const proactiveNotifications = await request('/notifications', { token: tokenB });
+  assert.ok(proactiveNotifications.data.some((item) => item.kind === 'daily' && item.title === 'Bạn chưa ghi nhận chi tiêu hôm nay'));
+  assert.ok(proactiveNotifications.data.some((item) => item.kind === 'weekly' && item.title === 'Tổng kết tài chính tuần'));
 
   const aiStatus = await request('/ai/status', { token: tokenA });
   assert.equal(aiStatus.response.status, 200);

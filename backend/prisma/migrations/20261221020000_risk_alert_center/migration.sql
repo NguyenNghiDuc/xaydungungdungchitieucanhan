@@ -1,0 +1,21 @@
+CREATE TABLE \`RiskAlert\` (
+  \`id\` VARCHAR(191) NOT NULL,
+  \`userId\` VARCHAR(191) NOT NULL,
+  \`fingerprint\` VARCHAR(191) NOT NULL,
+  \`type\` VARCHAR(40) NOT NULL,
+  \`severity\` VARCHAR(16) NOT NULL,
+  \`title\` VARCHAR(180) NOT NULL,
+  \`detail\` VARCHAR(1000) NOT NULL,
+  \`recommendation\` VARCHAR(1000) NOT NULL,
+  \`confidence\` DOUBLE NOT NULL,
+  \`transactions\` JSON NOT NULL,
+  \`status\` VARCHAR(24) NOT NULL DEFAULT 'pending',
+  \`reviewNote\` VARCHAR(500) NULL,
+  \`reviewedAt\` DATETIME(3) NULL,
+  \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  \`updatedAt\` DATETIME(3) NOT NULL,
+  UNIQUE INDEX \`RiskAlert_userId_fingerprint_key\`(\`userId\`, \`fingerprint\`),
+  INDEX \`RiskAlert_userId_status_createdAt_idx\`(\`userId\`, \`status\`, \`createdAt\`),
+  PRIMARY KEY (\`id\`),
+  CONSTRAINT \`RiskAlert_userId_fkey\` FOREIGN KEY (\`userId\`) REFERENCES \`User\`(\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

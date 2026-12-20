@@ -12,6 +12,7 @@ import { authRequired } from '../middleware/auth.js';
 import { serialize } from '../utils/serialize.js';
 import { DEFAULT_CATEGORIES } from '../utils/defaults.js';
 import { sendOtpEmail } from '../services/email.service.js';
+import { sendPushToUser } from '../services/push.service.js';
 
 const router = Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -30,7 +31,7 @@ const avatarUpload = multer({
 const otpHash = (code) => crypto.createHmac('sha256', process.env.JWT_SECRET).update(code).digest('hex');
 const sameHash = (left, right) => crypto.timingSafeEqual(Buffer.from(left, 'hex'), Buffer.from(right, 'hex'));
 const refreshHash = (token) => crypto.createHash('sha256').update(token).digest('hex');
-const userShape = (user) => ({ id: user.id, name: user.name, email: user.email, avatar: user.avatar, role: user.role, emailVerifiedAt: user.emailVerifiedAt });
+const userShape = (user) => ({ id: user.id, name: user.name, email: user.email, avatar: user.avatar, role: user.role, emailVerifiedAt: user.emailVerifiedAt, twoFactorEnabled: Boolean(user.twoFactorEnabled) });
 
 function createAccessToken(user, sessionId) {
   return jwt.sign({ sub: user.id, sid: sessionId }, process.env.JWT_SECRET, {
@@ -39,7 +40,28 @@ function createAccessToken(user, sessionId) {
   });
 }
 
-async function createSession(user, req) {
+async function createSession(user, req, { detectNewDevice = false } = {}) {
+  const userAgent = req.get('user-agent')?.slice(0, 500) || null;
+  const ipAddress = req.ip?.slice(0, 64) || null;
+  const historySince = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  const [previousSessions, previousLogins] = detectNewDevice ? await Promise.all([
+    prisma.authSession.findMany({
+      where: { userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { userAgent: true, ipAddress: true }, orderBy: { createdAt: 'desc' }, take: 30
+    }),
+    prisma.auditLog.findMany({
+      where: { actorUserId: user.id, action: { in: ['security.login', 'security.new_device_login', 'security.new_ip_login', 'security.unusual_login_time'] }, createdAt: { gte: historySince } },
+      select: { metadata: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 100
+    })
+  ]) : [[], []];
+  const knownUserAgents = [...previousSessions.map((item) => item.userAgent), ...previousLogins.map((item) => item.metadata?.userAgent)].filter(Boolean);
+  const knownIps = [...previousSessions.map((item) => item.ipAddress), ...previousLogins.map((item) => item.metadata?.ipAddress)].filter(Boolean);
+  const isNewDevice = detectNewDevice && knownUserAgents.length > 0 && !knownUserAgents.includes(userAgent);
+  const isNewIp = detectNewDevice && Boolean(ipAddress) && knownIps.length > 0 && !knownIps.includes(ipAddress);
+  const currentUtcHour = new Date().getUTCHours();
+  const unusualLoginTime = detectNewDevice && previousLogins.length >= 5 &&
+    !previousLogins.some((item) => new Date(item.createdAt).getUTCHours() === currentUtcHour);
+
   const refreshToken = crypto.randomBytes(48).toString('base64url');
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
   const session = await prisma.authSession.create({
@@ -47,10 +69,32 @@ async function createSession(user, req) {
       userId: user.id,
       refreshTokenHash: refreshHash(refreshToken),
       expiresAt,
-      userAgent: req.get('user-agent')?.slice(0, 500),
-      ipAddress: req.ip?.slice(0, 64)
+      userAgent,
+      ipAddress
     }
   });
+  if (detectNewDevice) {
+    const loginMetadata = { userAgent, ipAddress, newDevice: isNewDevice, newIp: Boolean(isNewIp), unusualLoginTime, loginHourUtc: currentUtcHour };
+    await prisma.auditLog.create({ data: {
+      actorUserId: user.id, action: isNewDevice ? 'security.new_device_login' : isNewIp ? 'security.new_ip_login' : 'security.login',
+      targetType: 'auth_session', targetId: session.id, metadata: loginMetadata
+    } });
+    if (unusualLoginTime) await prisma.auditLog.create({ data: {
+      actorUserId: user.id, action: 'security.unusual_login_time', targetType: 'auth_session', targetId: session.id, metadata: loginMetadata
+    } });
+    if (isNewDevice || isNewIp || unusualLoginTime) {
+      const fingerprint = crypto.createHash('sha256').update((userAgent || 'unknown') + '|' + (ipAddress || 'unknown')).digest('hex').slice(0, 24);
+      const title = isNewDevice ? 'Đăng nhập từ thiết bị mới' : isNewIp ? 'Đăng nhập từ IP mới' : 'Đăng nhập vào khung giờ bất thường';
+      const reasons = [isNewDevice ? 'thiết bị/trình duyệt mới' : null, isNewIp ? 'IP chưa ghi nhận trong 90 ngày' : null, unusualLoginTime ? 'khung giờ UTC chưa xuất hiện trong lịch sử' : null].filter(Boolean).join(', ');
+      const body = 'SafeSpend phát hiện ' + reasons + '. IP: ' + (ipAddress || 'không xác định') + '. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.';
+      const created = await prisma.notification.createMany({ data: [{
+        userId: user.id, kind: 'system', title, body,
+        dedupeKey: `security-login-anomaly:${user.id}:${fingerprint}:${new Date().toISOString().slice(0, 10)}`
+      }], skipDuplicates: true });
+      if (created.count) sendPushToUser(prisma, { userId: user.id, title, body, data: { kind: 'security' } })
+        .catch((error) => console.error('Security push failed:', error.message));
+    }
+  }
   const accessToken = createAccessToken(user, session.id);
   return { token: accessToken, accessToken, refreshToken, user: serialize(userShape(user)) };
 }
@@ -130,12 +174,119 @@ router.post('/login', async (req, res, next) => {
     const data = z.object({ email: z.string().email(), password: z.string().min(1) }).strict().parse(req.body);
     const user = await prisma.user.findUnique({ where: { email: data.email.toLowerCase() } });
     if (!user || !(await bcrypt.compare(data.password, user.password))) {
+      if (user) {
+        const now = new Date();
+        const recentFailures = await prisma.auditLog.count({
+          where: { actorUserId: user.id, action: 'security.login_failed', createdAt: { gte: new Date(now.getTime() - 15 * 60 * 1000) } }
+        });
+        await prisma.auditLog.create({ data: {
+          actorUserId: user.id, action: 'security.login_failed', targetType: 'user', targetId: user.id,
+          metadata: { ipAddress: req.ip?.slice(0, 64) || null, userAgent: req.get('user-agent')?.slice(0, 500) || null }
+        } });
+        if (recentFailures + 1 === 5 || (recentFailures + 1) % 10 === 0) {
+          const windowKey = Math.floor(now.getTime() / (15 * 60 * 1000));
+          const created = await prisma.notification.createMany({ data: [{
+            userId: user.id, kind: 'system', title: 'Cảnh báo nhiều lần đăng nhập thất bại',
+            body: 'Tài khoản vừa có ' + (recentFailures + 1) + ' lần đăng nhập sai trong khoảng 15 phút. Nếu không phải bạn, hãy đổi mật khẩu và kiểm tra phiên đăng nhập.',
+            dedupeKey: 'security-login-failures:' + user.id + ':' + windowKey
+          }], skipDuplicates: true });
+          if (created.count) sendPushToUser(prisma, { userId: user.id, title: 'Nhiều lần đăng nhập thất bại', body: 'Tài khoản có nhiều lần nhập sai mật khẩu trong 15 phút. Hãy kiểm tra bảo mật.', data: { kind: 'security' } }).catch((error) => console.error('Security push failed:', error.message));
+        }
+      }
       return res.status(401).json({ message: 'Email hoặc mật khẩu không đúng' });
     }
     if (user.status !== 'active') return res.status(403).json({ message: 'Tài khoản đã bị khóa' });
-    res.json(await createSession(user, req));
+    if (user.twoFactorEnabled) {
+      await createOtp(user, 'twoFactorCode', 'Mã xác thực đăng nhập SafeSpend');
+      const challengeToken = jwt.sign({ sub: user.id, purpose: 'two_factor_login' }, process.env.JWT_SECRET, {
+        expiresIn: '10m', algorithm: 'HS256'
+      });
+      return res.json({ requiresTwoFactor: true, challengeToken, message: 'Mã xác thực đã được gửi tới email của bạn.' });
+    }
+    res.json(await createSession(user, req, { detectNewDevice: true }));
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Dữ liệu không hợp lệ' });
+    next(error);
+  }
+});
+
+router.post('/login/2fa/verify', async (req, res, next) => {
+  try {
+    const { challengeToken, code } = z.object({
+      challengeToken: z.string().min(20),
+      code: z.string().regex(/^\d{6}$/)
+    }).strict().parse(req.body);
+    let payload;
+    try { payload = jwt.verify(challengeToken, process.env.JWT_SECRET, { algorithms: ['HS256'] }); }
+    catch { return res.status(401).json({ message: 'Phiên xác thực hai bước không hợp lệ hoặc đã hết hạn' }); }
+    if (payload.purpose !== 'two_factor_login' || !payload.sub) {
+      return res.status(401).json({ message: 'Phiên xác thực hai bước không hợp lệ' });
+    }
+    const user = await prisma.user.findUnique({ where: { id: payload.sub } });
+    if (!user || user.status !== 'active' || !user.twoFactorEnabled) {
+      return res.status(401).json({ message: 'Không thể hoàn tất xác thực đăng nhập' });
+    }
+    if (!(await consumeOtp(user.id, 'twoFactorCode', code))) {
+      return res.status(400).json({ message: 'Mã OTP không hợp lệ, đã hết hạn hoặc vượt quá số lần thử' });
+    }
+    res.json(await createSession(user, req, { detectNewDevice: true }));
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Mã xác thực không hợp lệ' });
+    next(error);
+  }
+});
+
+router.post('/security/2fa/request', authRequired, async (req, res, next) => {
+  try {
+    const { currentPassword, action } = z.object({
+      currentPassword: z.string().min(1),
+      action: z.enum(['enable', 'disable'])
+    }).strict().parse(req.body);
+    const user = await prisma.user.findUnique({ where: { id: req.userId } });
+    if (!user || !(await bcrypt.compare(currentPassword, user.password))) {
+      return res.status(400).json({ message: 'Mật khẩu hiện tại không đúng' });
+    }
+    if ((action === 'enable' && user.twoFactorEnabled) || (action === 'disable' && !user.twoFactorEnabled)) {
+      return res.status(409).json({ message: 'Trạng thái xác thực hai bước đã thay đổi' });
+    }
+    await createOtp(user, 'twoFactorCode', action === 'enable' ? 'Bật xác thực hai bước SafeSpend' : 'Tắt xác thực hai bước SafeSpend');
+    res.json({ message: 'Mã OTP đã được gửi tới email tài khoản.' });
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Thông tin xác thực không hợp lệ' });
+    next(error);
+  }
+});
+
+router.post('/security/2fa/verify', authRequired, async (req, res, next) => {
+  try {
+    const { code, action } = z.object({
+      code: z.string().regex(/^\d{6}$/),
+      action: z.enum(['enable', 'disable'])
+    }).strict().parse(req.body);
+    const user = await prisma.user.findUnique({ where: { id: req.userId } });
+    if (!user || (action === 'enable' && user.twoFactorEnabled) || (action === 'disable' && !user.twoFactorEnabled)) {
+      return res.status(409).json({ message: 'Trạng thái xác thực hai bước đã thay đổi' });
+    }
+    if (!(await consumeOtp(user.id, 'twoFactorCode', code))) {
+      return res.status(400).json({ message: 'Mã OTP không hợp lệ, đã hết hạn hoặc vượt quá số lần thử' });
+    }
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { twoFactorEnabled: action === 'enable' } }),
+      prisma.auditLog.create({ data: {
+        actorUserId: user.id, action: action === 'enable' ? 'security.two_factor_enabled' : 'security.two_factor_disabled',
+        targetType: 'user', targetId: user.id, metadata: { method: 'email_otp' }
+      } }),
+      prisma.notification.create({ data: {
+        userId: user.id, kind: 'system',
+        title: action === 'enable' ? 'Đã bật xác thực hai bước' : 'Đã tắt xác thực hai bước',
+        body: action === 'enable'
+          ? 'Tài khoản hiện yêu cầu mã OTP email khi đăng nhập.'
+          : 'Xác thực hai bước đã bị tắt. Nếu không phải bạn, hãy đổi mật khẩu và kiểm tra thiết bị.'
+      } })
+    ]);
+    res.json({ message: action === 'enable' ? 'Đã bật xác thực hai bước' : 'Đã tắt xác thực hai bước', twoFactorEnabled: action === 'enable' });
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Mã xác thực không hợp lệ' });
     next(error);
   }
 });
@@ -171,6 +322,60 @@ router.post('/logout', authRequired, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get('/security/risk', authRequired, async (req, res, next) => {
+  try {
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const since90d = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+    const [failures, recentEvents, loginHistory] = await Promise.all([
+      prisma.auditLog.findMany({ where: { actorUserId: req.userId, action: 'security.login_failed', createdAt: { gte: since24h } }, select: { metadata: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
+      prisma.auditLog.findMany({ where: { actorUserId: req.userId, action: { in: ['security.new_device_login', 'security.new_ip_login'] }, createdAt: { gte: since30d } }, select: { action: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 100 }),
+      prisma.auditLog.findMany({ where: { actorUserId: req.userId, action: { in: ['security.login', 'security.new_device_login', 'security.new_ip_login'] }, createdAt: { gte: since90d } }, select: { action: true, metadata: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 100 })
+    ]);
+    const failureIps = [...new Set(failures.map((item) => item.metadata?.ipAddress).filter(Boolean))];
+    const latestLogin = loginHistory[0] || null;
+    const priorLoginHours = loginHistory.slice(1).map((item) => new Date(item.createdAt).getUTCHours());
+    const usualLoginHoursUtc = [...new Set(priorLoginHours)].sort((a, b) => a - b);
+    const latestLoginHourUtc = latestLogin ? new Date(latestLogin.createdAt).getUTCHours() : null;
+    const unusualLoginTime = Boolean(latestLogin && priorLoginHours.length >= 5 && !priorLoginHours.includes(latestLoginHourUtc));
+    const unusualTimeEvents = await prisma.auditLog.count({ where: { actorUserId: req.userId, action: 'security.unusual_login_time', createdAt: { gte: since30d } } });
+    const unfamiliarIpEvents = recentEvents.filter((event) => event.action === 'security.new_ip_login').length;
+    const highRisk = failures.length >= 5 || failureIps.length >= 3 || (unusualLoginTime && unfamiliarIpEvents > 0);
+    const signals = [
+      ...(failures.length ? [{ code: 'failed_attempts', count: failures.length, severity: failures.length >= 5 ? 'high' : 'medium' }] : []),
+      ...(failureIps.length >= 2 ? [{ code: 'multiple_failure_ips', count: failureIps.length, severity: failureIps.length >= 3 ? 'high' : 'medium' }] : []),
+      ...(recentEvents.length ? [{ code: 'unfamiliar_device_or_ip', count: recentEvents.length, severity: 'medium' }] : []),
+      ...(unusualLoginTime ? [{ code: 'unusual_login_time_utc', hourUtc: latestLoginHourUtc, severity: 'medium' }] : [])
+    ];
+    res.json({
+      failedAttempts24h: failures.length, distinctFailureIps24h: failureIps.length,
+      unfamiliarLogins30d: recentEvents.length, unusualTimeEvents30d: unusualTimeEvents,
+      unusualLoginTime, latestLoginHourUtc, usualLoginHoursUtc, loginHistoryDays: 90,
+      signals, highRisk,
+      level: highRisk ? 'warning' : signals.length ? 'review' : 'normal',
+      latestFailureAt: failures[0]?.createdAt || null,
+      message: highRisk ? 'Có nhiều tín hiệu bất thường về đăng nhập. Hãy kiểm tra lịch sử và thiết bị; SafeSpend không tự khóa tài khoản.' : signals.length ? 'Có tín hiệu cần kiểm tra. IP và giờ UTC có thể thay đổi theo mạng hoặc lịch sinh hoạt.' : 'Chưa phát hiện dấu hiệu đăng nhập rủi ro theo các quy tắc hiện tại.'
+    });
+  } catch (error) { next(error); }
+});
+router.get('/security/activity', authRequired, async (req, res, next) => {
+  try {
+    const events = await prisma.auditLog.findMany({
+      where: { actorUserId: req.userId, action: { startsWith: 'security.' } },
+      select: { id: true, action: true, targetId: true, metadata: true, createdAt: true },
+      orderBy: { createdAt: 'desc' }, take: 30
+    });
+    res.json(events.map((event) => ({
+      id: event.id, action: event.action, createdAt: event.createdAt,
+      ipAddress: event.metadata?.ipAddress || null,
+      userAgent: event.metadata?.userAgent || null,
+      newDevice: Boolean(event.metadata?.newDevice), newIp: Boolean(event.metadata?.newIp),
+      unusualLoginTime: Boolean(event.metadata?.unusualLoginTime), failed: event.action === 'security.login_failed',
+      current: event.targetId === req.sessionId
+    })));
+  } catch (error) { next(error); }
+});
+
 router.get('/sessions', authRequired, async (req, res, next) => {
   try {
     const sessions = await prisma.authSession.findMany({
@@ -184,18 +389,44 @@ router.get('/sessions', authRequired, async (req, res, next) => {
 
 router.delete('/sessions/:id', authRequired, async (req, res, next) => {
   try {
-    const result = await prisma.authSession.updateMany({
+    const session = await prisma.authSession.findFirst({
       where: { id: req.params.id, userId: req.userId, revokedAt: null },
-      data: { revokedAt: new Date() }
+      select: { id: true }
     });
-    if (!result.count) return res.status(404).json({ message: 'Phiên đăng nhập không tồn tại' });
+    if (!session) return res.status(404).json({ message: 'Phiên đăng nhập không tồn tại' });
+    await prisma.$transaction([
+      prisma.authSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } }),
+      prisma.auditLog.create({ data: {
+        actorUserId: req.userId, action: 'security.session_revoked', targetType: 'auth_session', targetId: session.id,
+        metadata: { byCurrentSession: true, revokedCurrent: session.id === req.sessionId }
+      } })
+    ]);
     res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+router.post('/sessions/revoke-others', authRequired, async (req, res, next) => {
+  try {
+    const now = new Date();
+    const result = await prisma.$transaction(async (tx) => {
+      const revoked = await tx.authSession.updateMany({
+        where: { userId: req.userId, id: { not: req.sessionId }, revokedAt: null, expiresAt: { gt: now } },
+        data: { revokedAt: now }
+      });
+      await tx.auditLog.create({ data: {
+        actorUserId: req.userId, action: 'security.sessions_revoked_others',
+        targetType: 'auth_session', targetId: req.sessionId,
+        metadata: { revokedSessions: revoked.count }
+      } });
+      return revoked;
+    });
+    res.json({ message: 'Đã đăng xuất các thiết bị khác', revokedSessions: result.count });
   } catch (error) { next(error); }
 });
 
 router.get('/me', authRequired, async (req, res, next) => {
   try {
-    const user = await prisma.user.findUnique({ where: { id: req.userId }, select: { id: true, name: true, email: true, avatar: true, role: true, emailVerifiedAt: true, createdAt: true } });
+    const user = await prisma.user.findUnique({ where: { id: req.userId }, select: { id: true, name: true, email: true, avatar: true, role: true, emailVerifiedAt: true, twoFactorEnabled: true, createdAt: true } });
     res.json(serialize(user));
   } catch (error) { next(error); }
 });
@@ -203,11 +434,18 @@ router.get('/me', authRequired, async (req, res, next) => {
 router.put('/me', authRequired, async (req, res, next) => {
   try {
     const data = z.object({ name: z.string().trim().min(2).max(100) }).strict().parse(req.body);
+    const previous = await prisma.user.findUnique({ where: { id: req.userId }, select: { name: true } });
     const user = await prisma.user.update({
       where: { id: req.userId },
       data,
       select: { id: true, name: true, email: true, avatar: true, role: true, emailVerifiedAt: true }
     });
+    if (previous?.name !== user.name) {
+      await prisma.auditLog.create({ data: {
+        actorUserId: req.userId, action: 'security.profile_name_changed', targetType: 'user', targetId: req.userId,
+        metadata: { changedFields: ['name'] }
+      } });
+    }
     res.json(serialize(user));
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Dữ liệu không hợp lệ' });
@@ -294,8 +532,16 @@ router.post('/reset-password', async (req, res, next) => {
     const password = await bcrypt.hash(data.password, 12);
     await prisma.$transaction([
       prisma.user.update({ where: { id: user.id }, data: { password } }),
-      prisma.authSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } })
+      prisma.authSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
+      prisma.auditLog.create({ data: {
+        actorUserId: user.id, action: 'security.password_reset', targetType: 'user', targetId: user.id,
+        metadata: { method: 'email_otp', sessionsRevoked: true }
+      } })
     ]);
+    await prisma.notification.create({ data: {
+      userId: user.id, kind: 'system', title: 'Mật khẩu đã được đặt lại',
+      body: 'Mật khẩu tài khoản vừa được đặt lại và tất cả phiên đăng nhập đã bị thu hồi. Nếu không phải bạn, hãy liên hệ hỗ trợ.'
+    } });
     res.json({ message: 'Mật khẩu đã được đặt lại. Hãy đăng nhập lại.' });
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Thông tin đặt lại mật khẩu không hợp lệ' });
@@ -314,14 +560,23 @@ router.put('/password', authRequired, async (req, res, next) => {
       return res.status(400).json({ message: 'Mật khẩu hiện tại không đúng' });
     }
     const password = await bcrypt.hash(newPassword, 12);
-    await prisma.$transaction([
-      prisma.user.update({ where: { id: user.id }, data: { password } }),
-      prisma.authSession.updateMany({
+    const revoked = await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { password } });
+      const result = await tx.authSession.updateMany({
         where: { userId: user.id, id: { not: req.sessionId }, revokedAt: null },
         data: { revokedAt: new Date() }
-      })
-    ]);
-    res.json({ message: 'Đã đổi mật khẩu và đăng xuất các phiên khác' });
+      });
+      await tx.auditLog.create({ data: {
+        actorUserId: user.id, action: 'security.password_changed', targetType: 'user', targetId: user.id,
+        metadata: { sessionsRevoked: result.count }
+      } });
+      await tx.notification.create({ data: {
+        userId: user.id, kind: 'system', title: 'Mật khẩu tài khoản đã thay đổi',
+        body: 'Mật khẩu vừa được thay đổi. Tất cả phiên đăng nhập khác đã bị thu hồi; nếu không phải bạn, hãy kiểm tra tài khoản ngay.'
+      } });
+      return result;
+    });
+    res.json({ message: 'Đã đổi mật khẩu và đăng xuất các phiên khác', revokedSessions: revoked.count });
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Thông tin đổi mật khẩu không hợp lệ' });
     next(error);
