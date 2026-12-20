@@ -53,7 +53,7 @@ Danh sách giao dịch hỗ trợ filter/pagination qua query parameters. Các t
 
 | Method | Path | Mô tả |
 |---|---|---|
-| GET, POST | `/goals` | Danh sách/tạo mục tiêu tiết kiệm |
+| GET, POST | `/goals` | Danh sách/tạo mục tiêu tiết kiệm; hiển thị tiến độ và dự báo nguy cơ trễ hạn |
 | PUT, DELETE | `/goals/:id` | Sửa/xóa mục tiêu |
 | POST | `/goals/:id/contributions` | Đóng góp vào mục tiêu |
 | GET, POST | `/assets` | Danh sách/tạo tài sản cá nhân |
@@ -146,3 +146,4 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 ### Mục tiêu tiết kiệm
 
 `GET /goals` trả về tiến độ, số tiền còn thiếu, mức cần tiết kiệm mỗi ngày/tháng và dự báo nguy cơ trễ hạn dựa trên đóng góp trong 30 ngày gần nhất. Dự báo chỉ là ước tính theo tốc độ gần đây, không phải cam kết kết quả.
+\n\n### Nhắc nhở mục tiêu tiết kiệm\n\nBackend scheduler kiểm tra mỗi phút: nhắc trước hạn 7, 3 và 1 ngày; nhắc mục tiêu quá hạn theo ngày; cảnh báo hàng tuần nếu tốc độ đóng góp 30 ngày gần nhất dự báo không đạt mục tiêu. Thông báo dùng loại `goal`, tôn trọng tùy chọn thông báo của người dùng và được chống trùng bằng dedupe key. Push notification cần cấu hình Firebase như phần Push.\n
