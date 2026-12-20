@@ -158,6 +158,19 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(createdTransaction.response.status, 201);
   transactionId = createdTransaction.data.id;
   assert.equal(Number(createdTransaction.data.wallet.balance), 900);
+  const transactionRisk = await request('/transactions/risk-check', {
+    token: tokenA, method: 'POST',
+    body: { walletId: walletA.id, categoryId: expenseCategory.id, type: 'expense', amount: 1000000, merchant: 'Risk test', date: new Date().toISOString() }
+  });
+  assert.equal(transactionRisk.response.status, 200);
+  assert.equal(transactionRisk.data.requiredConfirmation, true);
+  assert.ok(transactionRisk.data.signals.some((signal) => signal.code === 'unusual_amount'));
+  const unconfirmedRiskyTransaction = await request('/transactions', {
+    token: tokenA, method: 'POST',
+    body: { walletId: walletA.id, categoryId: expenseCategory.id, type: 'expense', amount: 1000000, merchant: 'Risk test', date: new Date().toISOString() }
+  });
+  assert.equal(unconfirmedRiskyTransaction.response.status, 409);
+  assert.equal(unconfirmedRiskyTransaction.data.code, 'TRANSACTION_RISK_CONFIRMATION_REQUIRED');
   const lowBalanceAlerts = await request('/notifications', { token: tokenA });
   assert.ok(lowBalanceAlerts.data.some((item) => item.kind === 'wallet' && item.title === 'Số dư ví sắp cạn'));
 
