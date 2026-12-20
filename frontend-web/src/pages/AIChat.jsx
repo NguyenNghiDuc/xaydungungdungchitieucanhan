@@ -201,8 +201,8 @@ export default function AIChat() {
     setOptimizationApplying(true); setOptimizationError(''); setOptimizationResult('');
     try {
       const { data } = await api.post('/ai/agent/financial-optimization/apply', { budgets });
-      setOptimizationResult('Đã lưu ' + data.applied + ' ngân sách danh mục. Không có khoản tiền nào được tự động chuyển hoặc thanh toán.');
       await refreshOptimization();
+      setOptimizationResult('Đã lưu ' + data.applied + ' ngân sách danh mục. Không có khoản tiền nào được tự động chuyển hoặc thanh toán.');
     } catch (error) { setOptimizationError(error.response?.data?.message || 'Không thể lưu kế hoạch phân bổ.'); }
     finally { setOptimizationApplying(false); }
   };
