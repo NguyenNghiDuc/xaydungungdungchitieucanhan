@@ -67,7 +67,7 @@ async function createSession(user, req, { detectNewDevice = false } = {}) {
     await prisma.auditLog.create({ data: {
       actorUserId: user.id, action: isNewDevice ? 'security.new_device_login' : isNewIp ? 'security.new_ip_login' : 'security.login',
       targetType: 'auth_session', targetId: session.id,
-      metadata: { userAgent, ipAddress: req.ip?.slice(0, 64) || null, newDevice: isNewDevice }
+      metadata: { userAgent, ipAddress, newDevice: isNewDevice, newIp: Boolean(isNewIp) }
     } });
     if (isNewDevice || isNewIp) {
       const fingerprint = crypto.createHash('sha256').update((userAgent || 'unknown') + '|' + (ipAddress || 'unknown')).digest('hex').slice(0, 24);
@@ -224,6 +224,25 @@ router.post('/logout', authRequired, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get('/security/risk', authRequired, async (req, res, next) => {
+  try {
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [failures, recentEvents] = await Promise.all([
+      prisma.auditLog.findMany({ where: { actorUserId: req.userId, action: 'security.login_failed', createdAt: { gte: since24h } }, select: { metadata: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
+      prisma.auditLog.findMany({ where: { actorUserId: req.userId, action: { in: ['security.new_device_login', 'security.new_ip_login'] }, createdAt: { gte: since30d } }, select: { action: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 100 })
+    ]);
+    const failureIps = [...new Set(failures.map((item) => item.metadata?.ipAddress).filter(Boolean))];
+    const highRisk = failures.length >= 5 || failureIps.length >= 3;
+    res.json({
+      failedAttempts24h: failures.length, distinctFailureIps24h: failureIps.length,
+      unfamiliarLogins30d: recentEvents.length, highRisk,
+      level: highRisk ? 'warning' : failures.length > 0 || recentEvents.length > 0 ? 'review' : 'normal',
+      latestFailureAt: failures[0]?.createdAt || null,
+      message: highRisk ? 'Có nhiều lần đăng nhập thất bại hoặc thử đăng nhập từ nhiều địa chỉ IP. Hãy kiểm tra hoạt động và cân nhắc đổi mật khẩu.' : 'Chưa phát hiện dấu hiệu đăng nhập rủi ro cao theo các ngưỡng hiện tại.'
+    });
+  } catch (error) { next(error); }
+});
 router.get('/security/activity', authRequired, async (req, res, next) => {
   try {
     const events = await prisma.auditLog.findMany({
@@ -235,7 +254,7 @@ router.get('/security/activity', authRequired, async (req, res, next) => {
       id: event.id, action: event.action, createdAt: event.createdAt,
       ipAddress: event.metadata?.ipAddress || null,
       userAgent: event.metadata?.userAgent || null,
-      newDevice: Boolean(event.metadata?.newDevice), newIp: Boolean(event.metadata?.newIp),
+      newDevice: Boolean(event.metadata?.newDevice), newIp: Boolean(event.metadata?.newIp), failed: event.action === 'security.login_failed',
       current: event.targetId === req.sessionId
     })));
   } catch (error) { next(error); }
