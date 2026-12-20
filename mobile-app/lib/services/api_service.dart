@@ -58,6 +58,14 @@ class ApiService {
     }
   }
 
+  Future<void> registerPushDevice(String token, String platform) async {
+    await dio.post('/push/devices', data: {'token': token, 'platform': platform});
+  }
+
+  Future<void> unregisterPushDevice(String token) async {
+    await dio.delete('/push/devices', data: {'token': token});
+  }
+
   Future<void> logout() async {
     await dio.post('/auth/logout');
   }
