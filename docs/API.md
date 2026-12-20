@@ -55,6 +55,13 @@ Danh sách giao dịch hỗ trợ filter/pagination qua query parameters. Các t
 | GET, POST | `/goals` | Danh sách/tạo mục tiêu tiết kiệm |
 | PUT, DELETE | `/goals/:id` | Sửa/xóa mục tiêu |
 | POST | `/goals/:id/contributions` | Đóng góp vào mục tiêu |
+| GET, POST | `/assets` | Danh sách/tạo tài sản cá nhân |
+| PUT, DELETE | `/assets/:id` | Cập nhật/xóa tài sản |
+| GET | `/calendar?year=YYYY&month=M` | Dữ liệu thu chi theo ngày cho lịch/heatmap |
+| GET, POST | `/expense-groups` | Danh sách/tạo nhóm chi tiêu và thành viên |
+| POST | `/expense-groups/:id/expenses` | Tạo hóa đơn và chia phần cho thành viên |
+| PATCH | `/expense-groups/:groupId/shares/:shareId/paid` | Đánh dấu phần chia đã thanh toán |
+| DELETE | `/expense-groups/:id` | Xóa nhóm chi tiêu |
 | GET, POST | `/debts` | Danh sách/tạo khoản phải trả hoặc phải thu |
 | PUT, DELETE | `/debts/:id` | Sửa/xóa khoản nợ |
 | POST | `/debts/:id/payments` | Ghi nhận khoản thanh toán |
