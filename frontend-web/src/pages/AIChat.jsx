@@ -82,8 +82,7 @@ export default function AIChat() {
     api.get('/ai/agent/monthly-budget-plan').then(({ data }) => setMonthlyBudgetPlan(data)).catch((error) => setMonthlyBudgetError(error.response?.data?.message || 'Không thể lập ngân sách tháng'));
     api.get('/ai/agent/cashflow-risk').then(({ data }) => setCashflowRisk(data)).catch((error) => setCashflowRiskError(error.response?.data?.message || 'Không thể dự báo dòng tiền'));
     api.get('/ai/agent/financial-optimization').then(({ data }) => setOptimization(data)).catch((error) => setOptimizationError(error.response?.data?.message || 'Không thể tối ưu phân bổ tài chính'));
-    api.get('/ai/agent/fraud-detection').then(({ data }) => setFraudAnalysis(data)).catch((error) => setFraudError(error.response?.data?.message || 'Không thể kiểm tra giao dịch đáng ngờ'));
-    api.get('/ai/agent/fraud-alerts').then(({ data }) => { setRiskAlerts(data.alerts || []); setRiskAlertSummary(data.summary || {}); }).catch((error) => setRiskAlertError(error.response?.data?.message || 'Không thể tải trung tâm cảnh báo'));
+    api.get('/ai/agent/fraud-detection').then(({ data }) => { setFraudAnalysis(data); return loadRiskAlerts(); }).catch((error) => setFraudError(error.response?.data?.message || 'Không thể kiểm tra giao dịch đáng ngờ'));
   }, [loadConversations]);
 
   useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [messages]);
