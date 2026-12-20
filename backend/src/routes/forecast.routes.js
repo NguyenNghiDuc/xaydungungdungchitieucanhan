@@ -81,7 +81,7 @@ import { nextOccurrence } from '../services/recurring.service.js';
 
 router.get('/cashflow', async (req, res, next) => {
   try {
-    const days = Math.min(90, Math.max(1, Number(req.query.days) || 30));
+    const days = Math.min(90, Math.max(1, Math.trunc(Number(req.query.days) || 30)));
     const now = new Date();
     const start = new Date(now);
     start.setHours(0, 0, 0, 0);
