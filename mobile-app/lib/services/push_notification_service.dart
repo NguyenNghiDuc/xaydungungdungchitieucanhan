@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -23,7 +21,7 @@ class PushNotificationService {
   );
 
   Future<void> initialize(ApiService api) async {
-    if (_initialized || kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
+    if (_initialized || kIsWeb || (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS)) return;
     try {
       if (Firebase.apps.isEmpty) await Firebase.initializeApp();
       final messaging = FirebaseMessaging.instance;
@@ -68,7 +66,7 @@ class PushNotificationService {
   }
 
   Future<void> _register(ApiService api, String token) async {
-    final platform = Platform.isIOS ? 'ios' : 'android';
+    final platform = defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
     await api.registerPushDevice(token, platform);
     _registeredToken = token;
   }
