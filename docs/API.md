@@ -245,3 +245,11 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Đổi mật khẩu ghi nhật ký bảo mật, tạo thông báo và thu hồi các phiên khác. Đặt lại mật khẩu bằng OTP thu hồi tất cả phiên và tạo thông báo.
 - Giao diện Cài đặt có Trung tâm bảo mật để xem IP/User-Agent, thu hồi từng phiên hoặc đăng xuất tất cả thiết bị khác sau bước xác nhận.
 - Việc nhận diện thiết bị dựa trên User-Agent và IP; đây không phải fingerprint phần cứng và IP có thể thay đổi theo mạng/VPN.
+
+
+### AI phát hiện đăng nhập bất thường nâng cao
+- Lịch sử IP và User-Agent của các lần đăng nhập thành công được đối chiếu từ nhật ký bảo mật 90 ngày, kể cả khi phiên cũ đã hết hạn hoặc bị thu hồi.
+- `GET /auth/security/risk` trả thêm các tín hiệu: số lần đăng nhập thất bại 24 giờ, IP nhập sai, thiết bị/IP lạ 30 ngày, số lần đăng nhập vào khung giờ UTC chưa từng thấy, các khung giờ đã ghi nhận và mảng `signals` kèm mức độ.
+- Khi phát hiện thiết bị mới, IP mới hoặc giờ đăng nhập khác thường, hệ thống ghi nhật ký và tạo thông báo trong ứng dụng; push được gửi nếu thiết bị đã đăng ký FCM.
+- Phân tích giờ yêu cầu tối thiểu 5 lần đăng nhập trước trong 90 ngày và dùng giờ UTC; thay đổi múi giờ, lịch sinh hoạt, VPN hoặc mạng di động có thể tạo cảnh báo sai.
+- Các tín hiệu là heuristic, không kết luận tài khoản bị xâm nhập và **không tự khóa tài khoản**. Người dùng chủ động kiểm tra lịch sử, đổi mật khẩu hoặc thu hồi phiên.
