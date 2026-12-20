@@ -476,6 +476,7 @@ model ExpenseGroupMember {
   createdAt DateTime           @default(now())
   group     ExpenseGroup       @relation(fields: [groupId], references: [id], onDelete: Cascade)
   shares    GroupExpenseShare[]
+  paidExpenses GroupExpense[]
 
   @@unique([groupId, name])
   @@index([groupId])
