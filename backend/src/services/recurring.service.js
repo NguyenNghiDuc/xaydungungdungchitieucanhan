@@ -133,3 +133,71 @@ export async function runDebtReminders(now = new Date()) {
   }
   return created;
 }
+
+function utcWeekKey(date) {
+  const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  return day.toISOString().slice(0, 10);
+}
+
+export async function runGoalReminders(now = new Date()) {
+  const goals = await prisma.savingGoal.findMany({
+    where: { status: 'active', deadline: { not: null } },
+    select: {
+      id: true, userId: true, name: true, targetAmount: true, savedAmount: true, deadline: true
+    }
+  });
+  const recentStart = new Date(now.getTime() - 30 * 86400000);
+  let created = 0;
+
+  for (const goal of goals) {
+    const remaining = Math.max(0, Number(goal.targetAmount) - Number(goal.savedAmount));
+    if (remaining <= 0) continue;
+    const daysRemaining = Math.ceil((new Date(goal.deadline).getTime() - now.getTime()) / 86400000);
+    const dayKey = now.toISOString().slice(0, 10);
+    let reminder = null;
+
+    if (daysRemaining <= 0) {
+      reminder = {
+        title: 'Mục tiêu tiết kiệm đã quá hạn',
+        body: `Mục tiêu "${goal.name}" còn thiếu ${Math.round(remaining).toLocaleString('vi-VN')} VND. Hãy cập nhật kế hoạch tiết kiệm.`,
+        dedupeKey: `goal-overdue:${goal.id}:${dayKey}`
+      };
+    } else if ([1, 3, 7].includes(daysRemaining)) {
+      reminder = {
+        title: daysRemaining === 1 ? 'Mục tiêu sắp đến hạn ngày mai' : `Mục tiêu còn ${daysRemaining} ngày`,
+        body: `"${goal.name}" còn thiếu ${Math.round(remaining).toLocaleString('vi-VN')} VND để đạt mục tiêu.`,
+        dedupeKey: `goal-deadline:${goal.id}:${daysRemaining}`
+      };
+    } else {
+      const recent = await prisma.goalContribution.aggregate({
+        where: { goalId: goal.id, createdAt: { gte: recentStart } },
+        _sum: { amount: true }
+      });
+      const recentDailyAverage = Number(recent._sum.amount || 0) / 30;
+      const projected = Number(goal.savedAmount) + recentDailyAverage * daysRemaining;
+      if (projected < Number(goal.targetAmount)) {
+        reminder = {
+          title: 'Tiến độ tiết kiệm có nguy cơ chậm',
+          body: `Với tốc độ 30 ngày gần nhất, mục tiêu "${goal.name}" có thể chưa đạt ${Math.round(Number(goal.targetAmount)).toLocaleString('vi-VN')} VND trước hạn. Bạn cần khoảng ${Math.round(remaining / Math.max(1, daysRemaining)).toLocaleString('vi-VN')} VND mỗi ngày.`,
+          dedupeKey: `goal-risk:${goal.id}:${utcWeekKey(now)}`
+        };
+      }
+    }
+
+    if (!reminder) continue;
+    try {
+      await prisma.$transaction(async (tx) => {
+        const notification = await createNotification(tx, {
+          userId: goal.userId,
+          kind: 'goal',
+          ...reminder
+        });
+        if (notification) created += 1;
+      });
+    } catch (error) {
+      if (error.code !== 'P2002' && error.code !== 'P2034') throw error;
+    }
+  }
+  return created;
+}
