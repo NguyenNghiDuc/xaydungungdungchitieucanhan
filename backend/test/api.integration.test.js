@@ -365,6 +365,37 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   });
   assert.equal(foreignMonthlyBudget.response.status, 400);
 
+  const optimizationPlan = await request('/ai/agent/financial-optimization', { token: tokenA });
+  assert.equal(optimizationPlan.response.status, 200);
+  assert.equal(optimizationPlan.data.currency, 'VND');
+  assert.ok(Array.isArray(optimizationPlan.data.allocation));
+  assert.ok(optimizationPlan.data.allocation.some((item) => item.key === 'emergency'));
+  const isolatedOptimization = await request('/ai/agent/financial-optimization', { token: tokenB });
+  assert.equal(isolatedOptimization.response.status, 200);
+  assert.equal(isolatedOptimization.data.summary.openingBalance, 0);
+  const optimizationScenario = await request('/ai/agent/financial-optimization/simulate', {
+    token: tokenA, method: 'POST',
+    body: { flexibleCutPercent: 15, essentialCutPercent: 0, extraDebtPayment: 50, months: 3 }
+  });
+  assert.equal(optimizationScenario.response.status, 200);
+  assert.equal(optimizationScenario.data.projection.length, 3);
+  const invalidOptimizationScenario = await request('/ai/agent/financial-optimization/simulate', {
+    token: tokenA, method: 'POST',
+    body: { flexibleCutPercent: 100, essentialCutPercent: 0, extraDebtPayment: 0, months: 3 }
+  });
+  assert.equal(invalidOptimizationScenario.response.status, 400);
+  const appliedOptimization = await request('/ai/agent/financial-optimization/apply', {
+    token: tokenA, method: 'POST',
+    body: { budgets: [{ categoryId: expenseCategory.id, amount: 175000 }] }
+  });
+  assert.equal(appliedOptimization.response.status, 200);
+  assert.equal(appliedOptimization.data.applied, 1);
+  const foreignOptimization = await request('/ai/agent/financial-optimization/apply', {
+    token: tokenA, method: 'POST',
+    body: { budgets: [{ categoryId: categoriesB.data[0].id, amount: 100000 }] }
+  });
+  assert.equal(foreignOptimization.response.status, 400);
+
   const cashflowRisk = await request('/ai/agent/cashflow-risk', { token: tokenA });
   assert.equal(cashflowRisk.response.status, 200);
   assert.equal(cashflowRisk.data.currency, 'VND');
