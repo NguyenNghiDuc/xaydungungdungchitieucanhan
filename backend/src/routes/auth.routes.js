@@ -44,10 +44,13 @@ async function createSession(user, req, { detectNewDevice = false } = {}) {
   const userAgent = req.get('user-agent')?.slice(0, 500) || null;
   const previousSessions = detectNewDevice ? await prisma.authSession.findMany({
     where: { userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } },
-    select: { userAgent: true }, orderBy: { createdAt: 'desc' }, take: 30
+    select: { userAgent: true, ipAddress: true }, orderBy: { createdAt: 'desc' }, take: 30
   }) : [];
   const isNewDevice = detectNewDevice && previousSessions.length > 0 &&
     !previousSessions.some((item) => item.userAgent && item.userAgent === userAgent);
+  const ipAddress = req.ip?.slice(0, 64) || null;
+  const isNewIp = detectNewDevice && previousSessions.length > 0 && ipAddress &&
+    !previousSessions.some((item) => item.ipAddress === ipAddress);
 
   const refreshToken = crypto.randomBytes(48).toString('base64url');
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
@@ -57,26 +60,26 @@ async function createSession(user, req, { detectNewDevice = false } = {}) {
       refreshTokenHash: refreshHash(refreshToken),
       expiresAt,
       userAgent,
-      ipAddress: req.ip?.slice(0, 64)
+      ipAddress
     }
   });
   if (detectNewDevice) {
     await prisma.auditLog.create({ data: {
-      actorUserId: user.id, action: isNewDevice ? 'security.new_device_login' : 'security.login',
+      actorUserId: user.id, action: isNewDevice ? 'security.new_device_login' : isNewIp ? 'security.new_ip_login' : 'security.login',
       targetType: 'auth_session', targetId: session.id,
       metadata: { userAgent, ipAddress: req.ip?.slice(0, 64) || null, newDevice: isNewDevice }
     } });
-    if (isNewDevice) {
-      const fingerprint = crypto.createHash('sha256').update(userAgent || 'unknown').digest('hex').slice(0, 24);
+    if (isNewDevice || isNewIp) {
+      const fingerprint = crypto.createHash('sha256').update((userAgent || 'unknown') + '|' + (ipAddress || 'unknown')).digest('hex').slice(0, 24);
       const created = await prisma.notification.createMany({ data: [{
-        userId: user.id, kind: 'system', title: 'Đăng nhập từ thiết bị mới',
-        body: `Tài khoản vừa đăng nhập từ một trình duyệt/thiết bị chưa từng dùng. IP: ${req.ip || 'không xác định'}. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.`,
+        userId: user.id, kind: 'system', title: isNewDevice ? 'Đăng nhập từ thiết bị mới' : 'Đăng nhập từ địa chỉ IP mới',
+        body: (isNewDevice ? 'Tài khoản vừa đăng nhập từ một trình duyệt/thiết bị chưa từng dùng. ' : 'Tài khoản vừa đăng nhập từ địa chỉ IP chưa từng ghi nhận. ') + 'IP: ' + (ipAddress || 'không xác định') + '. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.',
         dedupeKey: `security-new-device:${user.id}:${fingerprint}`
       }], skipDuplicates: true });
       if (created.count) {
         sendPushToUser(prisma, {
-          userId: user.id, title: 'Đăng nhập từ thiết bị mới',
-          body: 'Có lượt đăng nhập từ thiết bị chưa từng dùng. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.',
+          userId: user.id, title: isNewDevice ? 'Đăng nhập từ thiết bị mới' : 'Đăng nhập từ IP mới',
+          body: 'Có lượt đăng nhập từ thiết bị hoặc địa chỉ IP chưa từng ghi nhận. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.',
           data: { kind: 'security' }
         }).catch((error) => console.error('Security push failed:', error.message));
       }
@@ -232,7 +235,7 @@ router.get('/security/activity', authRequired, async (req, res, next) => {
       id: event.id, action: event.action, createdAt: event.createdAt,
       ipAddress: event.metadata?.ipAddress || null,
       userAgent: event.metadata?.userAgent || null,
-      newDevice: Boolean(event.metadata?.newDevice),
+      newDevice: Boolean(event.metadata?.newDevice), newIp: Boolean(event.metadata?.newIp),
       current: event.targetId === req.sessionId
     })));
   } catch (error) { next(error); }
