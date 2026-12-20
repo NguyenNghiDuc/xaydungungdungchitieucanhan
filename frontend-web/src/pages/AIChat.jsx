@@ -43,6 +43,17 @@ export default function AIChat() {
   const [cashflowRisk, setCashflowRisk] = useState(null);
   const [cashflowRiskError, setCashflowRiskError] = useState('');
   const [cashflowRiskLoading, setCashflowRiskLoading] = useState(false);
+  const [optimization, setOptimization] = useState(null);
+  const [optimizationError, setOptimizationError] = useState('');
+  const [optimizationLoading, setOptimizationLoading] = useState(false);
+  const [optimizationApplying, setOptimizationApplying] = useState(false);
+  const [optimizationResult, setOptimizationResult] = useState('');
+  const [flexibleCut, setFlexibleCut] = useState(10);
+  const [essentialCut, setEssentialCut] = useState(0);
+  const [extraDebtPayment, setExtraDebtPayment] = useState(0);
+  const [optimizationMonths, setOptimizationMonths] = useState(3);
+  const [optimizationScenario, setOptimizationScenario] = useState(null);
+  const [optimizationScenarioLoading, setOptimizationScenarioLoading] = useState(false);
   const end = useRef(null);
 
   const loadConversations = useCallback(async () => {
@@ -61,6 +72,7 @@ export default function AIChat() {
     api.get('/ai/agent/savings-opportunities').then(({ data }) => setSavingsAnalysis(data)).catch((error) => setSavingsAnalysisError(error.response?.data?.message || 'Không thể phân tích cơ hội tiết kiệm'));
     api.get('/ai/agent/monthly-budget-plan').then(({ data }) => setMonthlyBudgetPlan(data)).catch((error) => setMonthlyBudgetError(error.response?.data?.message || 'Không thể lập ngân sách tháng'));
     api.get('/ai/agent/cashflow-risk').then(({ data }) => setCashflowRisk(data)).catch((error) => setCashflowRiskError(error.response?.data?.message || 'Không thể dự báo dòng tiền'));
+    api.get('/ai/agent/financial-optimization').then(({ data }) => setOptimization(data)).catch((error) => setOptimizationError(error.response?.data?.message || 'Không thể tối ưu phân bổ tài chính'));
   }, [loadConversations]);
 
   useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [messages]);
@@ -160,6 +172,39 @@ export default function AIChat() {
     try { const { data } = await api.post('/ai/agent/monthly-budget-plan/apply', { budgets }); await refreshMonthlyBudgetPlan(); setMonthlyBudgetResult('Đã áp dụng ' + data.applied + ' ngân sách cho tháng này.'); }
     catch (error) { setMonthlyBudgetError(error.response?.data?.message || 'Không thể áp dụng ngân sách.'); }
     finally { setMonthlyBudgetApplying(false); }
+  };
+
+  const refreshOptimization = async () => {
+    setOptimizationLoading(true); setOptimizationError(''); setOptimizationResult('');
+    try { const { data } = await api.get('/ai/agent/financial-optimization'); setOptimization(data); setOptimizationScenario(null); }
+    catch (error) { setOptimizationError(error.response?.data?.message || 'Không thể cập nhật kế hoạch phân bổ.'); }
+    finally { setOptimizationLoading(false); }
+  };
+
+  const simulateOptimization = async () => {
+    setOptimizationScenarioLoading(true); setOptimizationError('');
+    try {
+      const { data } = await api.post('/ai/agent/financial-optimization/simulate', {
+        flexibleCutPercent: Number(flexibleCut), essentialCutPercent: Number(essentialCut),
+        extraDebtPayment: Number(extraDebtPayment), months: Number(optimizationMonths)
+      });
+      setOptimizationScenario(data);
+    } catch (error) { setOptimizationError(error.response?.data?.message || 'Không thể mô phỏng phương án phân bổ.'); }
+    finally { setOptimizationScenarioLoading(false); }
+  };
+
+  const applyOptimization = async () => {
+    if (!optimization || optimizationApplying) return;
+    const budgets = optimization.categoryAllocations.filter((item) => item.recommendedAmount > 0)
+      .map((item) => ({ categoryId: item.categoryId, amount: Number(item.recommendedAmount) }));
+    if (!budgets.length) { setOptimizationError('Chưa có danh mục đủ dữ liệu để lưu ngân sách.'); return; }
+    setOptimizationApplying(true); setOptimizationError(''); setOptimizationResult('');
+    try {
+      const { data } = await api.post('/ai/agent/financial-optimization/apply', { budgets });
+      setOptimizationResult('Đã lưu ' + data.applied + ' ngân sách danh mục. Không có khoản tiền nào được tự động chuyển hoặc thanh toán.');
+      await refreshOptimization();
+    } catch (error) { setOptimizationError(error.response?.data?.message || 'Không thể lưu kế hoạch phân bổ.'); }
+    finally { setOptimizationApplying(false); }
   };
 
   const simulateScenario = async () => {
@@ -319,6 +364,58 @@ export default function AIChat() {
             <button type="button" onClick={applyMonthlyBudgetPlan} disabled={monthlyBudgetApplying || !monthlyBudgetPlan.suggestions.length} className="btn-primary w-full disabled:opacity-50">{monthlyBudgetApplying ? 'Đang áp dụng…' : 'Xác nhận và áp dụng ngân sách'}</button>
           </div> : !monthlyBudgetError && <p className="mt-3 text-xs text-slate-400">Đang tính ngân sách phù hợp…</p>}
           {monthlyBudgetPlan?.dataQuality?.truncated && <p className="mt-2 text-[10px] text-amber-600">Dữ liệu lịch sử đã chạm giới hạn truy vấn.</p>}
+        </div>
+        <div className="card">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-bold"><Sparkles size={18}/>AI tối ưu phân bổ tài chính</h2>
+            <button type="button" onClick={refreshOptimization} disabled={optimizationLoading} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" title="Tạo lại kế hoạch"><RefreshCw size={16}/></button>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">Phân bổ thu nhập thành chi phí thiết yếu, linh hoạt, trả nợ, quỹ dự phòng và mục tiêu tiết kiệm. Có thể mô phỏng trước khi lưu ngân sách.</p>
+          {optimizationError && <p className="mt-3 rounded-lg bg-red-50 p-2 text-xs text-red-600">{optimizationError}</p>}
+          {optimizationResult && <p className="mt-3 rounded-lg bg-emerald-50 p-2 text-xs text-emerald-700">{optimizationResult}</p>}
+          {optimization ? <div className="mt-3 space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl bg-slate-50 p-3"><p className="text-[11px] text-slate-500">Thu nhập TB/tháng</p><p className="mt-1 font-bold">{money(optimization.summary.averageMonthlyIncome)}</p></div>
+              <div className="rounded-xl bg-emerald-50 p-3"><p className="text-[11px] text-slate-500">Tổng phân bổ</p><p className="mt-1 font-bold text-emerald-700">{money(optimization.summary.plannedTotal)}</p></div>
+            </div>
+            {optimization.mode === 'expense_based' && <p className="rounded-lg bg-amber-50 p-2 text-[11px] text-amber-700">Chưa có thu nhập lịch sử; kế hoạch đang lấy chi tiêu trung bình làm mốc tham khảo.</p>}
+            <div className="space-y-2">
+              {optimization.allocation.map((item) => <div key={item.key} className="rounded-xl border border-slate-100 p-3">
+                <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">{item.label}</span><strong className="text-sm">{money(item.amount)}</strong></div>
+                <p className="mt-1 text-[11px] text-slate-500">{item.rationale}</p>
+              </div>)}
+            </div>
+            <div className="rounded-xl bg-slate-50 p-3">
+              <p className="text-xs font-semibold">Mô phỏng trước khi xác nhận</p>
+              <label className="mt-2 block text-[11px] text-slate-500">Giảm chi tiêu linh hoạt (%)</label>
+              <input type="number" min="0" max="80" value={flexibleCut} onChange={(event) => setFlexibleCut(event.target.value)} className="input mt-1 w-full"/>
+              <label className="mt-2 block text-[11px] text-slate-500">Giảm chi thiết yếu (%) — nên thận trọng</label>
+              <input type="number" min="0" max="30" value={essentialCut} onChange={(event) => setEssentialCut(event.target.value)} className="input mt-1 w-full"/>
+              <label className="mt-2 block text-[11px] text-slate-500">Trả nợ thêm mỗi tháng (VND)</label>
+              <input type="number" min="0" value={extraDebtPayment} onChange={(event) => setExtraDebtPayment(event.target.value)} className="input mt-1 w-full"/>
+              <label className="mt-2 block text-[11px] text-slate-500">Thời gian mô phỏng</label>
+              <select value={optimizationMonths} onChange={(event) => setOptimizationMonths(event.target.value)} className="input mt-1 w-full"><option value={1}>1 tháng</option><option value={3}>3 tháng</option><option value={6}>6 tháng</option><option value={12}>12 tháng</option></select>
+              <button type="button" onClick={simulateOptimization} disabled={optimizationScenarioLoading} className="btn-secondary mt-3 w-full">{optimizationScenarioLoading ? 'Đang mô phỏng…' : 'Mô phỏng phương án'}</button>
+              {optimizationScenario && <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+                <p className="font-semibold">Kết quả sau {optimizationMonths} tháng</p>
+                <p className="mt-2">Tiết kiệm từ điều chỉnh chi tiêu/tháng: <strong>{money(optimizationScenario.results.monthlySavingsFromCuts)}</strong></p>
+                <p>Dòng tiền ròng sau trả nợ thêm/tháng: <strong>{money(optimizationScenario.results.monthlyNetAfterExtraDebt)}</strong></p>
+                <p>Số dư dự kiến: <strong>{money(optimizationScenario.results.projectedBalance)}</strong></p>
+                <p>Dư nợ ước tính còn lại: <strong>{money(optimizationScenario.results.estimatedDebtAfterPeriod)}</strong></p>
+                <p className={optimizationScenario.results.risk === 'critical' ? 'mt-2 font-semibold text-red-600' : optimizationScenario.results.risk === 'warning' ? 'mt-2 font-semibold text-amber-600' : 'mt-2 font-semibold text-emerald-700'}>{optimizationScenario.results.risk === 'critical' ? 'Có nguy cơ số dư âm' : optimizationScenario.results.risk === 'warning' ? 'Cần kiểm tra khả năng dành tiền cho mục tiêu' : 'Kịch bản có số dư dự kiến dương'}</p>
+                <p className="mt-2 text-slate-500">{optimizationScenario.disclaimer}</p>
+              </div>}
+            </div>
+            <div className="rounded-xl border border-emerald-100 p-3">
+              <p className="text-xs font-semibold">Ngân sách theo danh mục</p>
+              {optimization.categoryAllocations.length ? optimization.categoryAllocations.slice(0, 8).map((item) => <div key={item.categoryId} className="mt-2 flex justify-between gap-2 text-xs"><span>{item.category}</span><strong>{money(item.recommendedAmount)}</strong></div>) : <p className="mt-2 text-xs text-slate-500">Chưa đủ dữ liệu danh mục để tạo ngân sách.</p>}
+              <button type="button" onClick={applyOptimization} disabled={optimizationApplying || !optimization.categoryAllocations.length} className="btn-primary mt-3 w-full disabled:opacity-50">{optimizationApplying ? 'Đang lưu…' : 'Xác nhận và lưu ngân sách'}</button>
+              <p className="mt-2 text-[10px] text-slate-500">Chỉ lưu hạn mức ngân sách cho các danh mục có dữ liệu; không chuyển tiền, trả nợ hoặc góp mục tiêu tự động.</p>
+            </div>
+            {optimization.recommendations.map((item, index) => <p key={index} className="text-xs text-slate-600">• {item}</p>)}
+            <p className="text-[10px] leading-4 text-slate-400">{optimization.disclaimer}</p>
+            {optimization.dataQuality.truncated && <p className="text-[10px] text-amber-600">Dữ liệu lịch sử đã chạm giới hạn truy vấn.</p>}
+          </div> : !optimizationError && <p className="mt-3 text-xs text-slate-400">Đang tính kế hoạch phân bổ…</p>}
         </div>
         <div className="card">
           <h2 className="flex items-center gap-2 font-bold"><Sparkles size={18}/>AI Agent chủ động</h2>
