@@ -123,4 +123,12 @@ Tất cả `/admin/*` cần access token của user có role `admin`.
 - Creating or editing an expense can generate an in-app budget threshold alert and a category spending anomaly alert.
 - A wallet balance below 100,000 VND can generate a low-balance alert after a transaction, wallet adjustment, transfer, or recurring transaction.
 - Category anomaly detection compares the current calendar month's spending with the average monthly spend across the previous three complete calendar months. It alerts at 150% or more when current spend is at least 100,000 VND.
-- Alert preferences are stored in `UserSettings.notificationPreferences`: `budget`, `wallet`, and `anomaly` can be toggled independently in Settings. Alerts are in-app notifications; email/push delivery is not included.
+- Alert preferences are stored in `UserSettings.notificationPreferences`: `budget`, `wallet`, and `anomaly` can be toggled independently in Settings.
+- FCM push delivery sends the same budget, low-wallet, and spending-anomaly alerts to registered Android/iOS devices. Invalid FCM tokens are removed automatically; device tokens are removed on logout.
+
+### Firebase Cloud Messaging setup
+1. Create a Firebase project and register the Android/iOS application IDs. Download `google-services.json` and `GoogleService-Info.plist` into the matching native app folders; never commit service-account credentials.
+2. This repository currently contains Flutter source only under `mobile-app/`. Generate native folders locally if missing with `cd mobile-app && flutter create . --platforms=android,ios`, then apply Firebase's FlutterFire setup and the native configuration files.
+3. In Firebase Console, create a service account with Firebase Cloud Messaging permissions. Set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` in the backend deployment environment. Store the private key as a secret; when entering it as an environment value, preserve escaped `\\n` line breaks.
+4. Run `npm install` in `backend`, `npx prisma generate`, and `npx prisma migrate deploy`. Run `flutter pub get` in `mobile-app` and build/run on a physical Android/iOS device with notification permission enabled.
+5. Without Firebase credentials, the API continues to create in-app notifications and push delivery is skipped. Do not add Firebase service-account JSON or private keys to the repository.
