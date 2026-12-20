@@ -104,6 +104,7 @@ model User {
   assets                Asset[]
   expenseGroups         ExpenseGroup[]
   pushDevices           PushDevice[]
+  riskAlerts            RiskAlert[]
 }
 
 model Wallet {
@@ -539,4 +540,27 @@ model PushDevice {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+
+model RiskAlert {
+  id             String   @id @default(cuid())
+  userId         String
+  fingerprint    String   @db.VarChar(191)
+  type           String   @db.VarChar(40)
+  severity       String   @db.VarChar(16)
+  title          String   @db.VarChar(180)
+  detail         String   @db.VarChar(1000)
+  recommendation String   @db.VarChar(1000)
+  confidence     Float
+  transactions   Json
+  status         String   @default("pending") @db.VarChar(24)
+  reviewNote     String?  @db.VarChar(500)
+  reviewedAt     DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fingerprint])
+  @@index([userId, status, createdAt])
 }
