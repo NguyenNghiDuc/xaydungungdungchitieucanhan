@@ -368,6 +368,129 @@ router.get('/agent/savings-opportunities', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get('/agent/cashflow-risk', async (req, res, next) => {
+  try {
+    const now = new Date();
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 30);
+    const historyStart = new Date(start);
+    historyStart.setDate(historyStart.getDate() - 90);
+    const [wallets, transactions, recurringItems, debts] = await Promise.all([
+      prisma.wallet.findMany({ where: { userId: req.userId, currency: 'VND' }, select: { id: true, name: true, balance: true } }),
+      prisma.transaction.findMany({
+        where: { userId: req.userId, date: { gte: historyStart, lt: start } },
+        include: { wallet: { select: { currency: true } } },
+        orderBy: { date: 'desc' }, take: 5000
+      }),
+      prisma.recurringTransaction.findMany({
+        where: { userId: req.userId, isActive: true, nextRunAt: { lt: end }, OR: [{ endAt: null }, { endAt: { gte: start } }] },
+        include: { wallet: { select: { currency: true } } }
+      }),
+      prisma.debt.findMany({
+        where: { userId: req.userId, status: { in: ['open', 'overdue'] }, dueAt: { not: null, lt: end } },
+        select: { id: true, type: true, counterparty: true, principal: true, paidAmount: true, dueAt: true }
+      })
+    ]);
+    const vndTransactions = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
+    const nonRecurring = vndTransactions.filter((item) => !item.recurringId);
+    const baselineIncomePerDay = nonRecurring.filter((item) => item.type === 'income')
+      .reduce((sum, item) => sum + Number(item.amount), 0) / 90;
+    const baselineExpensePerDay = nonRecurring.filter((item) => item.type === 'expense')
+      .reduce((sum, item) => sum + Number(item.amount), 0) / 90;
+    const openingBalance = wallets.reduce((sum, item) => sum + Number(item.balance), 0);
+    const events = [];
+    const advance = (date, frequency) => {
+      const next = new Date(date);
+      if (frequency === 'daily') next.setDate(next.getDate() + 1);
+      else if (frequency === 'weekly') next.setDate(next.getDate() + 7);
+      else if (frequency === 'monthly') next.setMonth(next.getMonth() + 1);
+      else next.setFullYear(next.getFullYear() + 1);
+      return next;
+    };
+    for (const item of recurringItems) {
+      if ((item.wallet?.currency || 'VND') !== 'VND') continue;
+      let date = new Date(item.nextRunAt);
+      let guard = 0;
+      while (date < start && guard++ < 400) date = advance(date, item.frequency);
+      while (date < end && guard++ < 500) {
+        if (!item.endAt || date <= item.endAt) events.push({
+          id: 'recurring:' + item.id + ':' + date.toISOString(),
+          date: new Date(date), direction: item.type === 'income' ? 'in' : 'out',
+          amount: Number(item.amount), title: item.note || item.merchant || 'Giao dịch định kỳ',
+          source: 'recurring'
+        });
+        date = advance(date, item.frequency);
+      }
+    }
+    for (const debt of debts) {
+      const outstanding = Math.max(0, Number(debt.principal) - Number(debt.paidAmount));
+      if (!outstanding) continue;
+      events.push({
+        id: 'debt:' + debt.id, date: debt.dueAt < start ? new Date(start) : new Date(debt.dueAt),
+        direction: debt.type === 'receivable' ? 'in' : 'out',
+        amount: outstanding, title: (debt.type === 'receivable' ? 'Dự kiến thu: ' : 'Đến hạn trả: ') + debt.counterparty,
+        source: 'debt', overdue: debt.dueAt < start
+      });
+    }
+    const daily = [];
+    let balance = openingBalance;
+    let lowestBalance = openingBalance;
+    let lowestBalanceDate = start.toISOString().slice(0, 10);
+    let firstNegativeDate = null;
+    for (let index = 0; index < 30; index += 1) {
+      const date = new Date(start);
+      date.setDate(date.getDate() + index);
+      const key = date.toISOString().slice(0, 10);
+      const baseIncome = baselineIncomePerDay;
+      const baseExpense = baselineExpensePerDay;
+      const dayEvents = events.filter((item) => new Date(item.date).toISOString().slice(0, 10) === key);
+      const scheduledIncome = dayEvents.filter((item) => item.direction === 'in').reduce((sum, item) => sum + item.amount, 0);
+      const scheduledExpense = dayEvents.filter((item) => item.direction === 'out').reduce((sum, item) => sum + item.amount, 0);
+      const income = baseIncome + scheduledIncome;
+      const expense = baseExpense + scheduledExpense;
+      balance += income - expense;
+      if (balance < lowestBalance) { lowestBalance = balance; lowestBalanceDate = key; }
+      if (balance < 0 && !firstNegativeDate) firstNegativeDate = key;
+      daily.push({
+        date: key, baselineIncome: Math.round(baseIncome), baselineExpense: Math.round(baseExpense),
+        scheduledIncome: Math.round(scheduledIncome), scheduledExpense: Math.round(scheduledExpense),
+        projectedNet: Math.round(income - expense), closingBalance: Math.round(balance),
+        events: dayEvents.map((item) => ({ title: item.title, source: item.source, direction: item.direction, amount: Math.round(item.amount), overdue: Boolean(item.overdue) }))
+      });
+    }
+    const averageDailyExpense = baselineExpensePerDay + events.filter((item) => item.direction === 'out')
+      .reduce((sum, item) => sum + item.amount, 0) / 30;
+    const runwayDays = averageDailyExpense > 0 ? openingBalance / averageDailyExpense : null;
+    const warningThreshold = Math.max(0, averageDailyExpense * 7);
+    const status = firstNegativeDate ? 'critical' : lowestBalance < warningThreshold ? 'warning' : 'stable';
+    const recommendations = [];
+    if (firstNegativeDate) recommendations.push('Dòng tiền dự kiến âm từ ' + firstNegativeDate + '. Ưu tiên hoãn khoản chi chưa thiết yếu và kiểm tra các khoản thu có thể nhận sớm.');
+    else if (status === 'warning') recommendations.push('Số dư dự kiến xuống dưới mức dự phòng tương đương 7 ngày chi tiêu. Nên giữ lại tiền cho các khoản thiết yếu.');
+    else recommendations.push('Chưa thấy dấu hiệu thiếu hụt trong 30 ngày theo dữ liệu hiện có. Tiếp tục cập nhật giao dịch và lịch thu chi.');
+    if (events.some((item) => item.source === 'debt' && item.direction === 'out')) recommendations.push('Kiểm tra các khoản nợ đến hạn trong 30 ngày để tránh thiếu tiền vào ngày thanh toán.');
+    if (transactions.length === 5000) recommendations.push('Lịch sử giao dịch chạm giới hạn truy vấn; dự báo có thể chưa bao gồm toàn bộ dữ liệu.');
+    res.json(serialize({
+      generatedAt: now, currency: 'VND', horizonDays: 30, status,
+      summary: {
+        openingBalance, lowestProjectedBalance: lowestBalance, lowestBalanceDate,
+        projectedEndingBalance: daily[daily.length - 1]?.closingBalance ?? openingBalance,
+        firstNegativeDate, estimatedRunwayDays: runwayDays === null ? null : Math.round(runwayDays * 10) / 10,
+        averageDailyExpense: Math.round(averageDailyExpense),
+        scheduledIncome: events.filter((item) => item.direction === 'in').reduce((sum, item) => sum + item.amount, 0),
+        scheduledExpense: events.filter((item) => item.direction === 'out').reduce((sum, item) => sum + item.amount, 0)
+      },
+      daily, upcomingEvents: events.sort((a, b) => new Date(a.date) - new Date(b.date)).map((item) => ({
+        ...item, amount: Math.round(item.amount)
+      })),
+      recommendations,
+      dataQuality: { transactionCount: vndTransactions.length, recurringCount: recurringItems.length, walletCount: wallets.length, truncated: transactions.length === 5000, excludesNonVndWallets: true },
+      disclaimer: 'Đây là mô hình ước tính, không phải số dư được đảm bảo. Dự báo kết hợp trung bình giao dịch không định kỳ 90 ngày với lịch thu chi định kỳ và công nợ đã ghi nhận; các khoản phát sinh chưa nhập sẽ không xuất hiện.'
+    }));
+  } catch (error) { next(error); }
+});
+
 router.get('/agent/monthly-budget-plan', async (req, res, next) => {
   try {
     const now = new Date();
