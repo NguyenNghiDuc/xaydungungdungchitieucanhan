@@ -40,6 +40,9 @@ export default function AIChat() {
   const [monthlyBudgetLoading, setMonthlyBudgetLoading] = useState(false);
   const [monthlyBudgetApplying, setMonthlyBudgetApplying] = useState(false);
   const [monthlyBudgetResult, setMonthlyBudgetResult] = useState('');
+  const [cashflowRisk, setCashflowRisk] = useState(null);
+  const [cashflowRiskError, setCashflowRiskError] = useState('');
+  const [cashflowRiskLoading, setCashflowRiskLoading] = useState(false);
   const end = useRef(null);
 
   const loadConversations = useCallback(async () => {
@@ -57,6 +60,7 @@ export default function AIChat() {
     api.get('/ai/agent/weekly-plan').then(({ data }) => setWeeklyPlan(data)).catch((error) => setWeeklyPlanError(error.response?.data?.message || 'Không thể tạo kế hoạch tuần'));
     api.get('/ai/agent/savings-opportunities').then(({ data }) => setSavingsAnalysis(data)).catch((error) => setSavingsAnalysisError(error.response?.data?.message || 'Không thể phân tích cơ hội tiết kiệm'));
     api.get('/ai/agent/monthly-budget-plan').then(({ data }) => setMonthlyBudgetPlan(data)).catch((error) => setMonthlyBudgetError(error.response?.data?.message || 'Không thể lập ngân sách tháng'));
+    api.get('/ai/agent/cashflow-risk').then(({ data }) => setCashflowRisk(data)).catch((error) => setCashflowRiskError(error.response?.data?.message || 'Không thể dự báo dòng tiền'));
   }, [loadConversations]);
 
   useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [messages]);
@@ -103,6 +107,13 @@ export default function AIChat() {
       setConversations((items) => items.filter((item) => item.id !== id));
       if (conversationId === id) newConversation();
     } catch { setPageError('Không thể xóa cuộc trò chuyện.'); }
+  };
+
+  const refreshCashflowRisk = async () => {
+    setCashflowRiskLoading(true); setCashflowRiskError('');
+    try { const { data } = await api.get('/ai/agent/cashflow-risk'); setCashflowRisk(data); }
+    catch (error) { setCashflowRiskError(error.response?.data?.message || 'Không thể cập nhật dự báo dòng tiền.'); }
+    finally { setCashflowRiskLoading(false); }
   };
 
   const refreshWeeklyPlan = async () => {
@@ -205,6 +216,34 @@ export default function AIChat() {
 
       <div className="space-y-5">
         <div className="card"><h2 className="flex items-center gap-2 font-bold"><TrendingUp size={18}/>Phân tích & dự báo</h2>{analysis ? <div className="mt-4 space-y-3 text-sm"><div className="rounded-xl bg-emerald-50 p-3"><p className="text-slate-500">Chi tiêu trung bình/tháng</p><p className="mt-1 font-bold text-emerald-700">{money(analysis.averageMonthlyExpense)}</p></div><div className="rounded-xl bg-blue-50 p-3"><p className="text-slate-500">Dự báo tháng tới</p><p className="mt-1 font-bold text-blue-700">{money(analysis.forecastNextMonth)}</p></div>{analysis.budgetWarnings.length > 0 && <p className="rounded-xl bg-red-50 p-3 text-red-600">{analysis.budgetWarnings.length} danh mục đã sử dụng ít nhất 80% ngân sách</p>}</div> : analysisError ? <p className="mt-4 text-sm text-red-600">{analysisError}</p> : <p className="mt-4 text-sm text-slate-400">Đang phân tích...</p>}</div>
+        <div className="card">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-bold"><TrendingUp size={18}/>Dự báo dòng tiền & nguy cơ thiếu tiền</h2>
+            <button type="button" onClick={refreshCashflowRisk} disabled={cashflowRiskLoading} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" title="Dự báo lại"><RefreshCw size={16}/></button>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">Dự báo 30 ngày từ số dư ví VND, nhịp thu chi 90 ngày, giao dịch định kỳ và công nợ đến hạn.</p>
+          {cashflowRiskError ? <p className="mt-3 text-xs text-red-600">{cashflowRiskError}</p> : cashflowRisk ? <div className="mt-3 space-y-3">
+            <div className={cashflowRisk.status === 'critical' ? 'rounded-xl bg-red-50 p-3' : cashflowRisk.status === 'warning' ? 'rounded-xl bg-amber-50 p-3' : 'rounded-xl bg-emerald-50 p-3'}>
+              <p className="text-xs font-semibold">{cashflowRisk.status === 'critical' ? 'Nguy cơ thiếu tiền' : cashflowRisk.status === 'warning' ? 'Dự phòng tiền mặt thấp' : 'Dòng tiền dự kiến ổn định'}</p>
+              <p className="mt-1 text-[11px] text-slate-600">{cashflowRisk.summary.firstNegativeDate ? 'Có thể âm từ ' + cashflowRisk.summary.firstNegativeDate : 'Mức số dư thấp nhất dự kiến: ' + money(cashflowRisk.summary.lowestProjectedBalance) + ' vào ' + cashflowRisk.summary.lowestBalanceDate}</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl bg-slate-50 p-3"><p className="text-[11px] text-slate-500">Số dư sau 30 ngày</p><p className="mt-1 font-bold">{money(cashflowRisk.summary.projectedEndingBalance)}</p></div>
+              <div className="rounded-xl bg-slate-50 p-3"><p className="text-[11px] text-slate-500">Thời gian dự phòng</p><p className="mt-1 font-bold">{cashflowRisk.summary.estimatedRunwayDays === null ? 'Chưa đủ dữ liệu' : cashflowRisk.summary.estimatedRunwayDays + ' ngày'}</p></div>
+            </div>
+            <div className="space-y-2">
+              {cashflowRisk.daily.filter((day, index) => index % 5 === 0 || index === cashflowRisk.daily.length - 1).map((day) => <div key={day.date} className="flex items-center justify-between gap-2 text-xs">
+                <span className="w-20 text-slate-500">{day.date}</span>
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"><div className={day.closingBalance < 0 ? 'h-full rounded-full bg-red-500' : 'h-full rounded-full bg-emerald-500'} style={{ width: Math.max(0, Math.min(100, cashflowRisk.summary.openingBalance > 0 ? day.closingBalance / cashflowRisk.summary.openingBalance * 100 : 0)) + '%' }}/></div>
+                <strong className={day.closingBalance < 0 ? 'w-24 text-right text-red-600' : 'w-24 text-right'}>{money(day.closingBalance)}</strong>
+              </div>)}
+            </div>
+            {cashflowRisk.upcomingEvents.length > 0 && <div><p className="mb-2 text-xs font-semibold">Khoản thu/chi đã lên lịch</p>{cashflowRisk.upcomingEvents.slice(0, 5).map((item) => <div key={item.id} className="flex justify-between gap-2 border-b border-slate-100 py-2 text-xs"><span className="min-w-0">{item.date.slice(0, 10)} · {item.title}</span><strong className={item.direction === 'in' ? 'shrink-0 text-emerald-700' : 'shrink-0 text-red-600'}>{item.direction === 'in' ? '+' : '−'}{money(item.amount)}</strong></div>)}</div>}
+            {cashflowRisk.recommendations.map((item, index) => <p key={index} className="text-xs text-slate-600">• {item}</p>)}
+            <p className="text-[10px] leading-4 text-slate-400">{cashflowRisk.disclaimer}</p>
+            {cashflowRisk.dataQuality.truncated && <p className="text-[10px] text-amber-600">Dữ liệu giao dịch đã chạm giới hạn truy vấn.</p>}
+          </div> : <p className="mt-3 text-xs text-slate-400">Đang dự báo dòng tiền…</p>}
+        </div>
         <div className="card">
           <div className="flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 font-bold"><TrendingUp size={18}/>Kế hoạch tài chính 7 ngày</h2>
