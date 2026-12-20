@@ -369,7 +369,8 @@ router.get('/security/activity', authRequired, async (req, res, next) => {
       id: event.id, action: event.action, createdAt: event.createdAt,
       ipAddress: event.metadata?.ipAddress || null,
       userAgent: event.metadata?.userAgent || null,
-      newDevice: Boolean(event.metadata?.newDevice), newIp: Boolean(event.metadata?.newIp), failed: event.action === 'security.login_failed',
+      newDevice: Boolean(event.metadata?.newDevice), newIp: Boolean(event.metadata?.newIp),
+      unusualLoginTime: Boolean(event.metadata?.unusualLoginTime), failed: event.action === 'security.login_failed',
       current: event.targetId === req.sessionId
     })));
   } catch (error) { next(error); }
