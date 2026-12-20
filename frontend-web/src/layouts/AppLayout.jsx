@@ -6,6 +6,7 @@ const links = [
   ['/dashboard', LayoutDashboard, 'Tổng quan'],
   ['/transactions', ArrowLeftRight, 'Giao dịch'],
   ['/wallets', WalletCards, 'Ví tiền'],
+  ['/transfers', ArrowLeftRight, 'Chuyển tiền'],
   ['/categories', Tags, 'Danh mục'],
   ['/budgets', PiggyBank, 'Ngân sách'],
   ['/goals', Goal, 'Mục tiêu'],
