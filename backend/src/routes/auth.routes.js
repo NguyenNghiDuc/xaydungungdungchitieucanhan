@@ -39,7 +39,15 @@ function createAccessToken(user, sessionId) {
   });
 }
 
-async function createSession(user, req) {
+async function createSession(user, req, { detectNewDevice = false } = {}) {
+  const userAgent = req.get('user-agent')?.slice(0, 500) || null;
+  const previousSessions = detectNewDevice ? await prisma.authSession.findMany({
+    where: { userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } },
+    select: { userAgent: true }, orderBy: { createdAt: 'desc' }, take: 30
+  }) : [];
+  const isNewDevice = detectNewDevice && previousSessions.length > 0 &&
+    !previousSessions.some((item) => item.userAgent && item.userAgent === userAgent);
+
   const refreshToken = crypto.randomBytes(48).toString('base64url');
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
   const session = await prisma.authSession.create({
@@ -47,10 +55,25 @@ async function createSession(user, req) {
       userId: user.id,
       refreshTokenHash: refreshHash(refreshToken),
       expiresAt,
-      userAgent: req.get('user-agent')?.slice(0, 500),
+      userAgent,
       ipAddress: req.ip?.slice(0, 64)
     }
   });
+  if (detectNewDevice) {
+    await prisma.auditLog.create({ data: {
+      actorUserId: user.id, action: isNewDevice ? 'security.new_device_login' : 'security.login',
+      targetType: 'auth_session', targetId: session.id,
+      metadata: { userAgent, ipAddress: req.ip?.slice(0, 64) || null, newDevice: isNewDevice }
+    } });
+    if (isNewDevice) {
+      const fingerprint = crypto.createHash('sha256').update(userAgent || 'unknown').digest('hex').slice(0, 24);
+      await prisma.notification.createMany({ data: [{
+        userId: user.id, kind: 'system', title: 'Đăng nhập từ thiết bị mới',
+        body: `Tài khoản vừa đăng nhập từ một trình duyệt/thiết bị chưa từng dùng. IP: ${req.ip || 'không xác định'}. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.`,
+        dedupeKey: `security-new-device:${user.id}:${fingerprint}`
+      }], skipDuplicates: true });
+    }
+  }
   const accessToken = createAccessToken(user, session.id);
   return { token: accessToken, accessToken, refreshToken, user: serialize(userShape(user)) };
 }
@@ -133,7 +156,7 @@ router.post('/login', async (req, res, next) => {
       return res.status(401).json({ message: 'Email hoặc mật khẩu không đúng' });
     }
     if (user.status !== 'active') return res.status(403).json({ message: 'Tài khoản đã bị khóa' });
-    res.json(await createSession(user, req));
+    res.json(await createSession(user, req, { detectNewDevice: true }));
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Dữ liệu không hợp lệ' });
     next(error);
