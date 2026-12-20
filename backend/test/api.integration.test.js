@@ -317,6 +317,26 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   const aiConversationDelete = await request(`/ai/conversations/${aiConversation.data.id}`, { token: tokenA, method: 'DELETE' });
   assert.equal(aiConversationDelete.response.status, 204);
 
+  const agentInsights = await request('/ai/agent/insights', { token: tokenA });
+  assert.equal(agentInsights.response.status, 200);
+  assert.equal(agentInsights.data.currency, 'VND');
+  assert.ok(Array.isArray(agentInsights.data.insights));
+  const isolatedAgentInsights = await request('/ai/agent/insights', { token: tokenB });
+  assert.equal(isolatedAgentInsights.response.status, 200);
+  assert.equal(isolatedAgentInsights.data.currentBalanceVnd, 0);
+  const scenario = await request('/ai/agent/simulate', {
+    token: tokenA, method: 'POST',
+    body: { incomeChangePercent: 10, expenseChangePercent: -5, months: 3 }
+  });
+  assert.equal(scenario.response.status, 200);
+  assert.equal(scenario.data.projection.length, 3);
+  assert.equal(scenario.data.assumptions.incomeChangePercent, 10);
+  const invalidScenario = await request('/ai/agent/simulate', {
+    token: tokenA, method: 'POST',
+    body: { incomeChangePercent: 500, expenseChangePercent: 0, months: 3 }
+  });
+  assert.equal(invalidScenario.response.status, 400);
+
   const aiStatus = await request('/ai/status', { token: tokenA });
   assert.equal(aiStatus.response.status, 200);
   const chat = await request('/ai/chat', { token: tokenA, method: 'POST', body: { message: 'Tóm tắt chi tiêu' } });
