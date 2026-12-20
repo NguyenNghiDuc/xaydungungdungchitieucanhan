@@ -15,15 +15,17 @@ const scheduler = setInterval(async () => {
   try {
     const recurringRuns = await runDueRecurringTransactions();
     const debtReminders = await runDebtReminders();
-    if (recurringRuns || debtReminders) {
-      console.info(`SafeSpend jobs: ${recurringRuns} recurring runs, ${debtReminders} reminders`);
+    const goalReminders = await runGoalReminders();
+    if (recurringRuns || debtReminders || goalReminders) {
+      console.info(`SafeSpend jobs: ${recurringRuns} recurring runs, ${debtReminders} debt reminders, ${goalReminders} goal reminders`);
     }
   } catch (error) {
     console.error('SafeSpend scheduled job failed', error);
   }
 }, 60_000);
 scheduler.unref();
-runDueRecurringTransactions().catch((error) => console.error('Initial recurring job failed', error));\nrunGoalReminders().catch((error) => console.error('Initial goal reminder job failed', error));
+runDueRecurringTransactions().catch((error) => console.error('Initial recurring job failed', error));
+runGoalReminders().catch((error) => console.error('Initial goal reminder job failed', error));
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
