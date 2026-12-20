@@ -77,4 +77,115 @@ router.get('/forecast', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+import { nextOccurrence } from '../services/recurring.service.js';
+
+router.get('/cashflow', async (req, res, next) => {
+  try {
+    const days = Math.min(90, Math.max(1, Number(req.query.days) || 30));
+    const now = new Date();
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + days);
+    const [wallets, recurringItems, debts] = await Promise.all([
+      prisma.wallet.findMany({
+        where: { userId: req.userId },
+        select: { id: true, name: true, currency: true, balance: true }
+      }),
+      prisma.recurringTransaction.findMany({
+        where: { userId: req.userId, isActive: true, nextRunAt: { lt: end }, OR: [{ endAt: null }, { endAt: { gte: start } }] },
+        include: { wallet: { select: { id: true, name: true, currency: true } }, category: { select: { name: true } } }
+      }),
+      prisma.debt.findMany({
+        where: { userId: req.userId, status: { in: ['open', 'overdue'] }, dueAt: { gte: start, lt: end }, paidAmount: { lt: prisma.debt.fields.principal } }
+      })
+    ]);
+
+    const events = [];
+    for (const item of recurringItems) {
+      let occurrence = new Date(item.nextRunAt);
+      let guard = 0;
+      while (occurrence < end && guard < 400) {
+        if (occurrence >= start && (!item.endAt || occurrence <= item.endAt)) {
+          events.push({
+            id: `recurring:${item.id}:${occurrence.toISOString()}`,
+            date: occurrence,
+            type: item.type,
+            amount: Number(item.amount),
+            direction: item.type === 'income' ? 'in' : 'out',
+            title: item.note || item.merchant || 'Giao dịch định kỳ',
+            source: 'recurring',
+            walletName: item.wallet?.name || '',
+            categoryName: item.category?.name || ''
+          });
+        }
+        occurrence = nextOccurrence(occurrence, item.frequency);
+        guard += 1;
+      }
+    }
+
+    for (const debt of debts) {
+      const outstanding = Math.max(0, Number(debt.principal) - Number(debt.paidAmount));
+      if (!outstanding) continue;
+      events.push({
+        id: `debt:${debt.id}`,
+        date: debt.dueAt,
+        type: debt.type === 'receivable' ? 'income' : 'expense',
+        amount: outstanding,
+        direction: debt.type === 'receivable' ? 'in' : 'out',
+        title: debt.type === 'receivable' ? `Dự kiến thu từ ${debt.counterparty}` : `Đến hạn trả ${debt.counterparty}`,
+        source: 'debt',
+        walletName: '',
+        categoryName: 'Công nợ'
+      });
+    }
+
+    events.sort((a, b) => new Date(a.date) - new Date(b.date));
+    let runningBalance = wallets.reduce((sum, wallet) => sum + Number(wallet.balance), 0);
+    const openingBalance = runningBalance;
+    const daily = Array.from({ length: days }, (_, index) => {
+      const date = new Date(start);
+      date.setDate(date.getDate() + index);
+      return { date: date.toISOString().slice(0, 10), income: 0, expense: 0, net: 0, closingBalance: 0 };
+    });
+    const dailyMap = new Map(daily.map((day) => [day.date, day]));
+    for (const event of events) {
+      const key = new Date(event.date).toISOString().slice(0, 10);
+      const day = dailyMap.get(key);
+      if (!day) continue;
+      if (event.direction === 'in') {
+        day.income += event.amount;
+        day.net += event.amount;
+        runningBalance += event.amount;
+      } else {
+        day.expense += event.amount;
+        day.net -= event.amount;
+        runningBalance -= event.amount;
+      }
+      event.projectedBalanceAfter = runningBalance;
+    }
+    let balance = openingBalance;
+    for (const day of daily) {
+      balance += day.net;
+      day.closingBalance = balance;
+    }
+    const projectedIncome = events.filter((event) => event.direction === 'in').reduce((sum, event) => sum + event.amount, 0);
+    const projectedExpense = events.filter((event) => event.direction === 'out').reduce((sum, event) => sum + event.amount, 0);
+    const minDay = daily.reduce((lowest, day) => day.closingBalance < lowest.closingBalance ? day : lowest, daily[0]);
+    res.json(serialize({
+      days,
+      currency: wallets.every((wallet) => wallet.currency === 'VND') ? 'VND' : 'mixed',
+      openingBalance,
+      projectedIncome,
+      projectedExpense,
+      projectedNet: projectedIncome - projectedExpense,
+      projectedEndingBalance: openingBalance + projectedIncome - projectedExpense,
+      lowestProjectedBalance: minDay?.closingBalance ?? openingBalance,
+      lowestBalanceDate: minDay?.date ?? start.toISOString().slice(0, 10),
+      events,
+      daily
+    }));
+  } catch (error) { next(error); }
+});
+
 export default router;
