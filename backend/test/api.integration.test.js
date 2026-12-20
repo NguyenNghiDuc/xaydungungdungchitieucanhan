@@ -1,0 +1,273 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { PrismaClient } from '@prisma/client';
+
+const prisma = new PrismaClient();
+const api = process.env.TEST_API_URL || 'http://localhost:4000/api';
+const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+const emailA = `safespend-a-${suffix}@example.test`;
+const emailB = `safespend-b-${suffix}@example.test`;
+let tokenA;
+let tokenB;
+let refreshTokenA;
+let userAId;
+let userBId;
+let walletA;
+let walletB;
+let expenseCategory;
+let incomeCategory;
+let transactionId;
+let budgetId;
+
+async function request(path, { token, method = 'GET', body, headers = {} } = {}) {
+  const response = await fetch(`${api}${path}`, {
+    method,
+    headers: {
+      ...(body instanceof FormData ? {} : body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers
+    },
+    body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined
+  });
+  const data = response.status === 204 ? null : await response.json();
+  return { response, data };
+}
+
+after(async () => {
+  await prisma.user.deleteMany({ where: { email: { in: [emailA, emailB] } } });
+  await prisma.$disconnect();
+});
+
+test('SafeSpend API auth and finance integration against MySQL', async () => {
+  const health = await request('/health');
+  assert.equal(health.response.status, 200);
+  assert.equal(health.data.database, 'connected');
+
+  const unauthorized = await request('/dashboard');
+  assert.equal(unauthorized.response.status, 401);
+  const invalidToken = await request('/wallets', { token: 'not-a-jwt' });
+  assert.equal(invalidToken.response.status, 401);
+
+  const registerA = await request('/auth/register', {
+    method: 'POST',
+    body: { name: 'SafeSpend Tester A', email: emailA, password: 'a-strong-password' }
+  });
+  assert.equal(registerA.response.status, 201);
+  tokenA = registerA.data.token;
+  refreshTokenA = registerA.data.refreshToken;
+  userAId = registerA.data.user.id;
+
+  const registerB = await request('/auth/register', {
+    method: 'POST',
+    body: { name: 'SafeSpend Tester B', email: emailB, password: 'a-strong-password' }
+  });
+  assert.equal(registerB.response.status, 201);
+  tokenB = registerB.data.token;
+  userBId = registerB.data.user.id;
+
+  const duplicate = await request('/auth/register', {
+    method: 'POST',
+    body: { name: 'Duplicate User', email: emailA, password: 'a-strong-password' }
+  });
+  assert.equal(duplicate.response.status, 409);
+
+  const badLogin = await request('/auth/login', {
+    method: 'POST',
+    body: { email: emailA, password: 'wrong-password' }
+  });
+  assert.equal(badLogin.response.status, 401);
+  const login = await request('/auth/login', {
+    method: 'POST',
+    body: { email: emailA, password: 'a-strong-password' }
+  });
+  assert.equal(login.response.status, 200);
+  assert.equal(login.data.user.id, userAId);
+
+  const refreshed = await request('/auth/refresh', {
+    method: 'POST',
+    body: { refreshToken: refreshTokenA }
+  });
+  assert.equal(refreshed.response.status, 200);
+  tokenA = refreshed.data.accessToken;
+  const reusedRefreshToken = await request('/auth/refresh', {
+    method: 'POST',
+    body: { refreshToken: refreshTokenA }
+  });
+  assert.equal(reusedRefreshToken.response.status, 401);
+
+  const me = await request('/auth/me', { token: tokenA });
+  assert.equal(me.response.status, 200);
+  assert.equal(me.data.email, emailA);
+
+  const categoriesA = await request('/categories', { token: tokenA });
+  const categoriesB = await request('/categories', { token: tokenB });
+  assert.equal(categoriesA.data.length, 7);
+  expenseCategory = categoriesA.data.find((category) => category.type === 'expense');
+  incomeCategory = categoriesA.data.find((category) => category.type === 'income');
+  assert.ok(expenseCategory);
+  assert.ok(incomeCategory);
+
+  const createdWallet = await request('/wallets', {
+    token: tokenA,
+    method: 'POST',
+    body: { name: 'Integration wallet', type: 'cash', balance: 1000 }
+  });
+  assert.equal(createdWallet.response.status, 201);
+  walletA = createdWallet.data;
+  walletB = (await request('/wallets', { token: tokenB })).data[0];
+  assert.ok(walletB);
+
+  const badAmount = await request('/transactions', {
+    token: tokenA,
+    method: 'POST',
+    body: { walletId: walletA.id, type: 'expense', amount: -1 }
+  });
+  assert.equal(badAmount.response.status, 400);
+
+  const foreignCategory = await request('/transactions', {
+    token: tokenA,
+    method: 'POST',
+    body: { walletId: walletA.id, categoryId: categoriesB.data[0].id, type: 'expense', amount: 10 }
+  });
+  assert.equal(foreignCategory.response.status, 400);
+
+  const createdTransaction = await request('/transactions', {
+    token: tokenA,
+    method: 'POST',
+    body: {
+      walletId: walletA.id, categoryId: expenseCategory.id, type: 'expense',
+      amount: 100, note: 'Integration test expense', date: new Date().toISOString()
+    }
+  });
+  assert.equal(createdTransaction.response.status, 201);
+  transactionId = createdTransaction.data.id;
+  assert.equal(Number(createdTransaction.data.wallet.balance), 900);
+
+  const dashboard = await request('/dashboard', { token: tokenA });
+  assert.equal(dashboard.response.status, 200);
+  assert.equal(dashboard.data.expense, 100);
+  assert.equal(dashboard.data.balance, 900);
+
+  const filtered = await request('/transactions?type=expense&search=Integration', { token: tokenA });
+  assert.equal(filtered.response.status, 200);
+  assert.equal(filtered.data.length, 1);
+
+  const badUpdateCategory = await request(`/transactions/${transactionId}`, {
+    token: tokenA,
+    method: 'PUT',
+    body: { type: 'income', categoryId: expenseCategory.id }
+  });
+  assert.equal(badUpdateCategory.response.status, 400);
+
+  const crossWalletUpdate = await request(`/transactions/${transactionId}`, {
+    token: tokenA,
+    method: 'PUT',
+    body: { walletId: walletB.id, amount: 250 }
+  });
+  assert.equal(crossWalletUpdate.response.status, 404);
+  const walletAfterDeniedUpdate = await request('/wallets', { token: tokenA });
+  assert.equal(Number(walletAfterDeniedUpdate.data.find((wallet) => wallet.id === walletA.id).balance), 900);
+
+  const budget = await request('/budgets', {
+    token: tokenA,
+    method: 'POST',
+    body: { categoryId: expenseCategory.id, amount: 500, startDate: new Date().toISOString() }
+  });
+  assert.equal(budget.response.status, 201);
+  budgetId = budget.data.id;
+
+  const updatedTransaction = await request(`/transactions/${transactionId}`, {
+    token: tokenA,
+    method: 'PUT',
+    body: { amount: 250, note: 'Updated integration expense' }
+  });
+  assert.equal(updatedTransaction.response.status, 200);
+  assert.equal(Number(updatedTransaction.data.wallet.balance), 750);
+
+  const budgetList = await request('/budgets', { token: tokenA });
+  assert.equal(Number(budgetList.data.find((item) => item.id === budgetId).spent), 250);
+  const updateBudget = await request(`/budgets/${budgetId}`, { token: tokenA, method: 'PUT', body: { amount: 600 } });
+  assert.equal(Number(updateBudget.data.amount), 600);
+  const report = await request('/reports/summary', { token: tokenA });
+  assert.equal(report.response.status, 200);
+  assert.equal(report.data.expense, 250);
+  const exportedReport = await fetch(`${api}/reports/export?format=csv`, {
+    headers: { Authorization: `Bearer ${tokenA}` }
+  });
+  assert.equal(exportedReport.status, 200);
+  assert.match(exportedReport.headers.get('content-type'), /text\/csv/);
+  assert.match(await exportedReport.text(), /Updated integration expense/);
+  const otherUserDeleteBudget = await request(`/budgets/${budgetId}`, { token: tokenB, method: 'DELETE' });
+  assert.equal(otherUserDeleteBudget.response.status, 404);
+
+  const deleteWalletWithTransaction = await request(`/wallets/${walletA.id}`, { token: tokenA, method: 'DELETE' });
+  assert.equal(deleteWalletWithTransaction.response.status, 409);
+  const deleteTransaction = await request(`/transactions/${transactionId}`, { token: tokenA, method: 'DELETE' });
+  assert.equal(deleteTransaction.response.status, 204);
+  transactionId = null;
+  const walletAfterDelete = await request('/wallets', { token: tokenA });
+  assert.equal(Number(walletAfterDelete.data.find((wallet) => wallet.id === walletA.id).balance), 1000);
+
+  const goal = await request('/goals', {
+    token: tokenA,
+    method: 'POST',
+    body: { name: 'Emergency fund', targetAmount: 500 }
+  });
+  assert.equal(goal.response.status, 201);
+  const contribution = await request(`/goals/${goal.data.id}/contributions`, {
+    token: tokenA,
+    method: 'POST',
+    body: { amount: 50 }
+  });
+  assert.equal(contribution.response.status, 201);
+  assert.equal(Number(contribution.data.goal.savedAmount), 50);
+  const foreignGoal = await request(`/goals/${goal.data.id}/contributions`, {
+    token: tokenB,
+    method: 'POST',
+    body: { amount: 10 }
+  });
+  assert.equal(foreignGoal.response.status, 404);
+
+  const debt = await request('/debts', {
+    token: tokenA,
+    method: 'POST',
+    body: { type: 'payable', counterparty: 'Integration lender', principal: 100 }
+  });
+  assert.equal(debt.response.status, 201);
+  const payment = await request(`/debts/${debt.data.id}/payments`, {
+    token: tokenA,
+    method: 'POST',
+    body: { walletId: walletA.id, amount: 25 }
+  });
+  assert.equal(payment.response.status, 201);
+  assert.equal(Number(payment.data.debt.paidAmount), 25);
+  const ownNotifications = await request('/notifications', { token: tokenA });
+  const foreignNotifications = await request('/notifications', { token: tokenB });
+  assert.ok(ownNotifications.data.some((item) => item.kind === 'debt'));
+  assert.equal(foreignNotifications.data.length, 0);
+
+  const isolatedDashboard = await request('/dashboard', { token: tokenB });
+  assert.equal(isolatedDashboard.data.expense, 0);
+
+  const missingOcrImage = await request('/ai/ocr', { token: tokenA, method: 'POST', body: new FormData() });
+  assert.equal(missingOcrImage.response.status, 400);
+  const invalidOcrType = new FormData();
+  invalidOcrType.append('image', new Blob(['not an image'], { type: 'text/plain' }), 'receipt.txt');
+  const rejectedOcr = await request('/ai/ocr', { token: tokenA, method: 'POST', body: invalidOcrType });
+  assert.equal(rejectedOcr.response.status, 400);
+
+  const aiStatus = await request('/ai/status', { token: tokenA });
+  assert.equal(aiStatus.response.status, 200);
+  const chat = await request('/ai/chat', { token: tokenA, method: 'POST', body: { message: 'Tóm tắt chi tiêu' } });
+  if (!aiStatus.data.available) {
+    assert.equal(chat.response.status, 503);
+    assert.equal(chat.data.code, 'OLLAMA_UNAVAILABLE');
+  } else {
+    assert.equal(chat.response.status, 200);
+  }
+
+  const logout = await request('/auth/logout', { token: tokenA, method: 'POST' });
+  assert.equal(logout.response.status, 204);
+  const revokedAccess = await request('/dashboard', { token: tokenA });
+  assert.equal(revokedAccess.response.status, 401);
+});

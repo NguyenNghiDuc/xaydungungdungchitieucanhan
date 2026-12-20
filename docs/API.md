@@ -1,0 +1,112 @@
+# SafeSpend REST API
+
+Base URL local: `http://localhost:4000/api`. Ngoại trừ health check và đăng ký/đăng nhập/làm mới token, các endpoint bên dưới cần `Authorization: Bearer <accessToken>`. Access token sống ngắn; gửi refresh token tới `/auth/refresh` để xoay token. Mọi ID tài chính đều được kiểm tra ownership theo tài khoản.
+
+## Health and authentication
+
+| Method | Path | Mô tả |
+|---|---|---|
+| GET | `/health` | Kiểm tra API và MySQL |
+| POST | `/auth/register` | Tạo tài khoản, ví chính và danh mục mặc định |
+| POST | `/auth/login` | Đăng nhập email/mật khẩu |
+| POST | `/auth/refresh` | Xoay refresh token |
+| POST | `/auth/logout` | Thu hồi phiên hiện tại |
+| GET | `/auth/me` | Hồ sơ tài khoản |
+| PUT | `/auth/me` | Cập nhật tên |
+| POST | `/auth/me/avatar` | Tải avatar (multipart `avatar`, tối đa 5 MB) |
+| GET | `/auth/sessions` | Liệt kê phiên chưa thu hồi |
+| DELETE | `/auth/sessions/:id` | Thu hồi phiên |
+| POST | `/auth/email/otp/request` | Yêu cầu OTP xác thực email |
+| POST | `/auth/email/otp/verify` | Xác minh OTP 6 chữ số |
+| POST | `/auth/forgot-password` | Gửi hướng dẫn reset qua email |
+| POST | `/auth/reset-password` | Đặt mật khẩu mới bằng OTP |
+| PUT | `/auth/password` | Đổi mật khẩu |
+| DELETE | `/auth/me` | Xóa tài khoản sau khi xác nhận mật khẩu |
+
+Trong development, OTP được ghi ở log backend nếu chưa cấu hình SMTP; production cần cấu hình `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASSWORD` và `MAIL_FROM`.
+
+## Financial workspace
+
+Các endpoint có thao tác tạo/sửa/xóa dùng JSON và kiểm tra input bằng Zod.
+
+| Method | Path | Mô tả |
+|---|---|---|
+| GET | `/dashboard` | Số dư, thu/chi và dữ liệu dashboard |
+| GET, POST | `/wallets` | Danh sách/tạo ví |
+| PUT, DELETE | `/wallets/:id` | Sửa/xóa ví |
+| POST | `/wallets/transfers` | Chuyển tiền giữa hai ví |
+| GET | `/wallets/transfers` | Lịch sử chuyển tiền |
+| POST | `/wallets/:id/adjustments` | Điều chỉnh số dư có ghi nhận giao dịch |
+| GET, POST | `/categories` | Danh sách/tạo danh mục |
+| PUT, DELETE | `/categories/:id` | Sửa/xóa danh mục |
+| GET, POST | `/transactions` | Danh sách/tạo giao dịch |
+| GET | `/transactions/:id` | Chi tiết giao dịch |
+| PUT, DELETE | `/transactions/:id` | Sửa/xóa giao dịch |
+| POST | `/transactions/check-duplicate` | Kiểm tra giao dịch có khả năng trùng |
+| GET, POST | `/budgets` | Danh sách/tạo ngân sách |
+| PUT, DELETE | `/budgets/:id` | Sửa/xóa ngân sách |
+
+Danh sách giao dịch hỗ trợ filter/pagination qua query parameters. Các thay đổi số dư trong giao dịch, chuyển tiền và đóng góp mục tiêu được bảo vệ bằng database transaction; xung đột đồng thời trả HTTP 409 để client thử lại.
+
+## Goals, debts, recurring, notifications, settings
+
+| Method | Path | Mô tả |
+|---|---|---|
+| GET, POST | `/goals` | Danh sách/tạo mục tiêu tiết kiệm |
+| PUT, DELETE | `/goals/:id` | Sửa/xóa mục tiêu |
+| POST | `/goals/:id/contributions` | Đóng góp vào mục tiêu |
+| GET, POST | `/debts` | Danh sách/tạo khoản phải trả hoặc phải thu |
+| PUT, DELETE | `/debts/:id` | Sửa/xóa khoản nợ |
+| POST | `/debts/:id/payments` | Ghi nhận khoản thanh toán |
+| GET, POST | `/recurring` | Danh sách/tạo lịch giao dịch định kỳ |
+| PUT, DELETE | `/recurring/:id` | Sửa/xóa lịch định kỳ |
+| GET | `/recurring/:id/runs` | Lịch sử thực thi lịch định kỳ |
+| GET | `/notifications` | Danh sách thông báo |
+| PATCH | `/notifications/read-all` | Đánh dấu tất cả đã đọc |
+| PATCH | `/notifications/:id/read` | Đánh dấu một thông báo đã đọc |
+| DELETE | `/notifications/:id` | Xóa thông báo |
+| GET, PUT | `/settings` | Đọc/lưu cài đặt người dùng |
+
+## AI, receipts and reports
+
+| Method | Path | Mô tả |
+|---|---|---|
+| GET | `/ai/status` | Kiểm tra Ollama/model |
+| GET, POST | `/ai/conversations` | Liệt kê/tạo hội thoại |
+| GET, DELETE | `/ai/conversations/:id` | Xem/xóa hội thoại của tài khoản |
+| POST | `/ai/chat` | Chat dựa trên dữ liệu tài chính của tài khoản hiện tại |
+| POST | `/ai/classify` | Đề xuất loại/danh mục giao dịch |
+| GET | `/ai/analysis` | Phân tích chi tiêu |
+| GET | `/ai/budget-recommendations` | Gợi ý ngân sách |
+| POST | `/ai/report` | Tạo báo cáo bằng ngôn ngữ tự nhiên |
+| POST | `/receipts` | OCR hóa đơn; multipart field `image`, tối đa 10 MB |
+| GET | `/receipts` | Lịch sử hóa đơn của tài khoản |
+| GET | `/receipts/:id/file` | Tải ảnh hóa đơn có xác thực |
+| POST | `/receipts/:id/attach` | Gắn hóa đơn vào giao dịch |
+| DELETE | `/receipts/:id` | Xóa hóa đơn và file |
+| GET | `/reports/summary` | Báo cáo tổng hợp, tùy chọn `from`, `to` ISO datetime |
+| GET | `/reports/export?format=csv\|xlsx\|pdf` | Tải báo cáo giao dịch |
+
+## Admin
+
+Tất cả `/admin/*` cần access token của user có role `admin`.
+
+| Method | Path | Mô tả |
+|---|---|---|
+| GET | `/admin/dashboard` | Số liệu toàn hệ thống |
+| GET | `/admin/users` | Tìm kiếm/phân trang user |
+| PATCH | `/admin/users/:id/status` | Khóa/mở khóa user |
+| GET, POST | `/admin/default-categories` | Quản lý danh mục mặc định |
+| PUT, DELETE | `/admin/default-categories/:id` | Sửa/xóa danh mục mặc định |
+| GET, PUT | `/admin/settings` | Xem/cập nhật cấu hình quản trị và model |
+| GET | `/admin/audit-logs` | Nhật ký thao tác quản trị |
+| POST | `/admin/notifications` | Tạo thông báo hệ thống |
+
+## Common errors
+
+- `400`: payload/query không hợp lệ.
+- `401`: access/refresh token không hợp lệ hoặc hết hạn.
+- `403`: tài khoản bị khóa hoặc thiếu role.
+- `404`: tài nguyên không tồn tại hoặc không thuộc tài khoản.
+- `409`: dữ liệu trùng hoặc xung đột ghi đồng thời.
+- `503`: Ollama/model hoặc dịch vụ phụ thuộc chưa sẵn sàng.

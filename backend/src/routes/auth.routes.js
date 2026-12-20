@@ -1,0 +1,346 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import multer from 'multer';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { prisma } from '../config/prisma.js';
+import { authRequired } from '../middleware/auth.js';
+import { serialize } from '../utils/serialize.js';
+import { DEFAULT_CATEGORIES } from '../utils/defaults.js';
+import { sendOtpEmail } from '../services/email.service.js';
+
+const router = Router();
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const avatarDirectory = path.resolve(__dirname, '../../uploads/avatars');
+fs.mkdirSync(avatarDirectory, { recursive: true });
+
+const avatarUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, callback) => callback(null, avatarDirectory),
+    filename: (_req, file, callback) => callback(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`)
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, callback) => callback(null, ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype))
+});
+
+const otpHash = (code) => crypto.createHmac('sha256', process.env.JWT_SECRET).update(code).digest('hex');
+const sameHash = (left, right) => crypto.timingSafeEqual(Buffer.from(left, 'hex'), Buffer.from(right, 'hex'));
+const refreshHash = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const userShape = (user) => ({ id: user.id, name: user.name, email: user.email, avatar: user.avatar, role: user.role, emailVerifiedAt: user.emailVerifiedAt });
+
+function createAccessToken(user, sessionId) {
+  return jwt.sign({ sub: user.id, sid: sessionId }, process.env.JWT_SECRET, {
+    expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+    algorithm: 'HS256'
+  });
+}
+
+async function createSession(user, req) {
+  const refreshToken = crypto.randomBytes(48).toString('base64url');
+  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  const session = await prisma.authSession.create({
+    data: {
+      userId: user.id,
+      refreshTokenHash: refreshHash(refreshToken),
+      expiresAt,
+      userAgent: req.get('user-agent')?.slice(0, 500),
+      ipAddress: req.ip?.slice(0, 64)
+    }
+  });
+  const accessToken = createAccessToken(user, session.id);
+  return { token: accessToken, accessToken, refreshToken, user: serialize(userShape(user)) };
+}
+
+async function createOtp(user, modelName, subject) {
+  const code = String(crypto.randomInt(100000, 1000000));
+  const model = prisma[modelName];
+  await model.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
+  await model.create({
+    data: {
+      userId: user.id,
+      codeHash: otpHash(code),
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000)
+    }
+  });
+  await sendOtpEmail({ to: user.email, subject, code });
+}
+
+async function consumeOtp(userId, modelName, code) {
+  const model = prisma[modelName];
+  const record = await model.findFirst({
+    where: { userId, usedAt: null, expiresAt: { gt: new Date() }, attempts: { lt: 5 } },
+    orderBy: { createdAt: 'desc' }
+  });
+  if (!record) return false;
+  const valid = sameHash(record.codeHash, otpHash(code));
+  await model.update({
+    where: { id: record.id },
+    data: valid ? { usedAt: new Date() } : { attempts: { increment: 1 } }
+  });
+  return valid;
+}
+
+async function sendEmailVerification(user) {
+  await createOtp(user, 'emailVerificationCode', 'Xác thực email SafeSpend');
+}
+
+router.post('/register', async (req, res, next) => {
+  try {
+    const data = z.object({
+      name: z.string().trim().min(2).max(100),
+      email: z.string().email().max(254),
+      password: z.string().min(8).max(128)
+    }).strict().parse(req.body);
+    const email = data.email.toLowerCase();
+    if (await prisma.user.findUnique({ where: { email } })) {
+      return res.status(409).json({ message: 'Email đã được sử dụng' });
+    }
+    const password = await bcrypt.hash(data.password, 12);
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({ data: { name: data.name, email, password } });
+      await tx.wallet.create({ data: { userId: created.id, name: 'Ví chính', type: 'cash', balance: 0 } });
+      const defaults = await tx.defaultCategory.findMany({ where: { isActive: true } });
+      const categories = defaults.length ? defaults : DEFAULT_CATEGORIES;
+      await tx.category.createMany({
+        data: categories.map((category) => ({
+          userId: created.id,
+          name: category.name,
+          type: category.type,
+          icon: category.icon,
+          color: category.color,
+          isDefault: true
+        }))
+      });
+      return created;
+    });
+    await sendEmailVerification(user);
+    res.status(201).json({ ...(await createSession(user, req)), emailVerificationRequired: true });
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: error.issues[0]?.message || 'Dữ liệu không hợp lệ' });
+    next(error);
+  }
+});
+
+router.post('/login', async (req, res, next) => {
+  try {
+    const data = z.object({ email: z.string().email(), password: z.string().min(1) }).strict().parse(req.body);
+    const user = await prisma.user.findUnique({ where: { email: data.email.toLowerCase() } });
+    if (!user || !(await bcrypt.compare(data.password, user.password))) {
+      return res.status(401).json({ message: 'Email hoặc mật khẩu không đúng' });
+    }
+    if (user.status !== 'active') return res.status(403).json({ message: 'Tài khoản đã bị khóa' });
+    res.json(await createSession(user, req));
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Dữ liệu không hợp lệ' });
+    next(error);
+  }
+});
+
+router.post('/refresh', async (req, res, next) => {
+  try {
+    const { refreshToken } = z.object({ refreshToken: z.string().min(32) }).strict().parse(req.body);
+    const session = await prisma.authSession.findUnique({
+      where: { refreshTokenHash: refreshHash(refreshToken) },
+      include: { user: true }
+    });
+    if (!session || session.revokedAt || session.expiresAt <= new Date() || session.user.status !== 'active') {
+      return res.status(401).json({ message: 'Refresh token không hợp lệ hoặc đã hết hạn' });
+    }
+    const nextRefreshToken = crypto.randomBytes(48).toString('base64url');
+    const updated = await prisma.authSession.updateMany({
+      where: { id: session.id, refreshTokenHash: session.refreshTokenHash, revokedAt: null, expiresAt: { gt: new Date() } },
+      data: { refreshTokenHash: refreshHash(nextRefreshToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }
+    });
+    if (!updated.count) return res.status(401).json({ message: 'Refresh token đã được sử dụng hoặc bị thu hồi' });
+    const accessToken = createAccessToken(session.user, session.id);
+    res.json({ token: accessToken, accessToken, refreshToken: nextRefreshToken, user: serialize(userShape(session.user)) });
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Dữ liệu không hợp lệ' });
+    next(error);
+  }
+});
+
+router.post('/logout', authRequired, async (req, res, next) => {
+  try {
+    await prisma.authSession.updateMany({ where: { id: req.sessionId, userId: req.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+router.get('/sessions', authRequired, async (req, res, next) => {
+  try {
+    const sessions = await prisma.authSession.findMany({
+      where: { userId: req.userId, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { id: true, userAgent: true, ipAddress: true, createdAt: true, expiresAt: true },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json(sessions.map((session) => ({ ...session, current: session.id === req.sessionId })));
+  } catch (error) { next(error); }
+});
+
+router.delete('/sessions/:id', authRequired, async (req, res, next) => {
+  try {
+    const result = await prisma.authSession.updateMany({
+      where: { id: req.params.id, userId: req.userId, revokedAt: null },
+      data: { revokedAt: new Date() }
+    });
+    if (!result.count) return res.status(404).json({ message: 'Phiên đăng nhập không tồn tại' });
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+router.get('/me', authRequired, async (req, res, next) => {
+  try {
+    const user = await prisma.user.findUnique({ where: { id: req.userId }, select: { id: true, name: true, email: true, avatar: true, role: true, emailVerifiedAt: true, createdAt: true } });
+    res.json(serialize(user));
+  } catch (error) { next(error); }
+});
+
+router.put('/me', authRequired, async (req, res, next) => {
+  try {
+    const data = z.object({ name: z.string().trim().min(2).max(100) }).strict().parse(req.body);
+    const user = await prisma.user.update({
+      where: { id: req.userId },
+      data,
+      select: { id: true, name: true, email: true, avatar: true, role: true, emailVerifiedAt: true }
+    });
+    res.json(serialize(user));
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Dữ liệu không hợp lệ' });
+    next(error);
+  }
+});
+
+router.post('/me/avatar', authRequired, avatarUpload.single('avatar'), async (req, res, next) => {
+  try {
+    if (!req.file) return res.status(400).json({ message: 'Ảnh phải là JPEG, PNG hoặc WebP và không quá 5MB' });
+    const previous = await prisma.user.findUnique({ where: { id: req.userId }, select: { avatar: true } });
+    const avatar = `/api/auth/me/avatar/${req.file.filename}`;
+    await prisma.user.update({ where: { id: req.userId }, data: { avatar } });
+    if (previous?.avatar) {
+      const avatarPrefix = '/api/auth/me/avatar/';
+      const previousFile = previous.avatar.startsWith(avatarPrefix) ? previous.avatar.slice(avatarPrefix.length) : '';
+      if (previousFile && path.basename(previousFile) === previousFile) {
+        await fs.promises.rm(path.join(avatarDirectory, previousFile), { force: true });
+      }
+    }
+    res.status(201).json({ avatar });
+  } catch (error) {
+    if (req.file?.path) await fs.promises.rm(req.file.path, { force: true });
+    next(error);
+  }
+});
+
+router.get('/me/avatar/:filename', authRequired, async (req, res, next) => {
+  try {
+    const user = await prisma.user.findUnique({ where: { id: req.userId }, select: { avatar: true } });
+    if (!user?.avatar || path.basename(user.avatar) !== req.params.filename) {
+      return res.status(404).json({ message: 'Ảnh hồ sơ không tồn tại' });
+    }
+    res.sendFile(path.join(avatarDirectory, req.params.filename), (error) => {
+      if (error) next(error);
+    });
+  } catch (error) { next(error); }
+});
+
+router.post('/email/otp/request', authRequired, async (req, res, next) => {
+  try {
+    const user = await prisma.user.findUnique({ where: { id: req.userId } });
+    if (!user.emailVerifiedAt) await sendEmailVerification(user);
+    res.json({ message: 'Nếu email chưa xác thực, mã sẽ được gửi và có hiệu lực trong 10 phút.' });
+  } catch (error) { next(error); }
+});
+
+router.post('/email/otp/verify', authRequired, async (req, res, next) => {
+  try {
+    const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).strict().parse(req.body);
+    const verified = await consumeOtp(req.userId, 'emailVerificationCode', code);
+    if (!verified) return res.status(400).json({ message: 'Mã OTP không hợp lệ, đã hết hạn hoặc vượt quá số lần thử' });
+    await prisma.user.update({ where: { id: req.userId }, data: { emailVerifiedAt: new Date() } });
+    res.json({ message: 'Email đã được xác thực' });
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Mã OTP phải gồm 6 chữ số' });
+    next(error);
+  }
+});
+
+router.post('/forgot-password', async (req, res, next) => {
+  try {
+    const { email } = z.object({ email: z.string().email() }).strict().parse(req.body);
+    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+    if (user?.status === 'active') await createOtp(user, 'passwordResetCode', 'Đặt lại mật khẩu SafeSpend');
+    res.json({ message: 'Nếu email tồn tại, hướng dẫn đặt lại mật khẩu sẽ được gửi.' });
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Email không hợp lệ' });
+    next(error);
+  }
+});
+
+router.post('/reset-password', async (req, res, next) => {
+  try {
+    const data = z.object({
+      email: z.string().email(),
+      code: z.string().regex(/^\d{6}$/),
+      password: z.string().min(8).max(128)
+    }).strict().parse(req.body);
+    const user = await prisma.user.findUnique({ where: { email: data.email.toLowerCase() } });
+    if (!user || !(await consumeOtp(user.id, 'passwordResetCode', data.code))) {
+      return res.status(400).json({ message: 'Mã OTP không hợp lệ, đã hết hạn hoặc vượt quá số lần thử' });
+    }
+    const password = await bcrypt.hash(data.password, 12);
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { password } }),
+      prisma.authSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } })
+    ]);
+    res.json({ message: 'Mật khẩu đã được đặt lại. Hãy đăng nhập lại.' });
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Thông tin đặt lại mật khẩu không hợp lệ' });
+    next(error);
+  }
+});
+
+router.put('/password', authRequired, async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = z.object({
+      currentPassword: z.string().min(1),
+      newPassword: z.string().min(8).max(128)
+    }).strict().parse(req.body);
+    const user = await prisma.user.findUnique({ where: { id: req.userId } });
+    if (!user || !(await bcrypt.compare(currentPassword, user.password))) {
+      return res.status(400).json({ message: 'Mật khẩu hiện tại không đúng' });
+    }
+    const password = await bcrypt.hash(newPassword, 12);
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { password } }),
+      prisma.authSession.updateMany({
+        where: { userId: user.id, id: { not: req.sessionId }, revokedAt: null },
+        data: { revokedAt: new Date() }
+      })
+    ]);
+    res.json({ message: 'Đã đổi mật khẩu và đăng xuất các phiên khác' });
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Thông tin đổi mật khẩu không hợp lệ' });
+    next(error);
+  }
+});
+
+router.delete('/me', authRequired, async (req, res, next) => {
+  try {
+    const { password } = z.object({ password: z.string().min(1) }).strict().parse(req.body);
+    const user = await prisma.user.findUnique({ where: { id: req.userId } });
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      return res.status(400).json({ message: 'Mật khẩu không đúng' });
+    }
+    await prisma.user.delete({ where: { id: user.id } });
+    res.status(204).end();
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Cần mật khẩu để xác nhận xóa tài khoản' });
+    next(error);
+  }
+});
+
+export default router;

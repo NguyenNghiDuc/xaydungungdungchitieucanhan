@@ -1,0 +1,147 @@
+import { useEffect, useState } from 'react';
+import { api } from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
+
+const initialSettings = {
+  theme: 'light', language: 'vi', currency: 'VND', dateFormat: 'dd/MM/yyyy',
+  notificationPreferences: { budget: true, goal: true, debt: true, transaction: true, recurring: true, system: true }
+};
+
+export default function Settings() {
+  const { user, updateUser, logout } = useAuth();
+  const [profile, setProfile] = useState({ name: user?.name || '' });
+  const [settings, setSettings] = useState(initialSettings);
+  const [sessions, setSessions] = useState([]);
+  const [code, setCode] = useState('');
+  const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '' });
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  const loadSessions = () => api.get('/auth/sessions').then(({ data }) => setSessions(data));
+  useEffect(() => {
+    api.get('/settings').then(({ data }) => {
+      setSettings({ ...initialSettings, ...data, notificationPreferences: { ...initialSettings.notificationPreferences, ...data.notificationPreferences } });
+      document.documentElement.dataset.theme = data.theme || 'light';
+    }).catch((failure) => setError(failure.response?.data?.message || 'Không thể tải cài đặt'));
+    loadSessions().catch((failure) => setError(failure.response?.data?.message || 'Không thể tải phiên đăng nhập'));
+    if (user?.avatar) {
+      api.get(user.avatar.replace('/api', ''), { responseType: 'blob' })
+        .then(({ data }) => setAvatarUrl(URL.createObjectURL(data)))
+        .catch(() => setAvatarUrl(''));
+    }
+  }, []);
+
+  const save = async (action, success) => {
+    setError(''); setMessage('');
+    try { await action(); setMessage(success); }
+    catch (failure) { setError(failure.response?.data?.message || 'Không thể lưu thay đổi'); }
+  };
+  const changeSettings = (value) => {
+    setSettings(value);
+    document.documentElement.dataset.theme = value.theme;
+  };
+  const saveSettings = () => save(() => api.put('/settings', settings), 'Đã lưu cài đặt');
+  const updateProfile = async (event) => {
+    event.preventDefault();
+    await save(async () => {
+      const { data } = await api.put('/auth/me', profile);
+      updateUser(data);
+    }, 'Đã cập nhật hồ sơ');
+  };
+  const uploadAvatar = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setError('Ảnh phải là JPEG, PNG hoặc WebP và không quá 5MB');
+      event.target.value = '';
+      return;
+    }
+    await save(async () => {
+      const form = new FormData();
+      form.append('avatar', file);
+      const { data } = await api.post('/auth/me/avatar', form);
+      updateUser({ avatar: data.avatar });
+      setAvatarUrl(URL.createObjectURL(file));
+    }, 'Đã cập nhật ảnh đại diện');
+  };
+  const sendOtp = () => save(() => api.post('/auth/email/otp/request'), 'Đã gửi yêu cầu mã xác thực; kiểm tra email');
+  const verifyEmail = async (event) => {
+    event.preventDefault();
+    await save(async () => {
+      await api.post('/auth/email/otp/verify', { code });
+      const { data } = await api.get('/auth/me');
+      updateUser(data);
+      setCode('');
+    }, 'Email đã được xác thực');
+  };
+  const changePassword = async (event) => {
+    event.preventDefault();
+    await save(async () => {
+      await api.put('/auth/password', passwords);
+      setPasswords({ currentPassword: '', newPassword: '' });
+      await loadSessions();
+    }, 'Đã đổi mật khẩu');
+  };
+  const revokeSession = (id) => save(async () => {
+    await api.delete(`/auth/sessions/${id}`);
+    await loadSessions();
+  }, 'Đã thu hồi phiên đăng nhập');
+  const deleteAccount = async () => {
+    const password = window.prompt('Nhập mật khẩu để xác nhận xóa toàn bộ tài khoản và dữ liệu');
+    if (!password) return;
+    await save(async () => {
+      await api.delete('/auth/me', { data: { password } });
+      await logout();
+    }, 'Tài khoản đã bị xóa');
+  };
+
+  return (
+    <div className="mx-auto max-w-4xl">
+      <h1 className="text-2xl font-bold">Hồ sơ & cài đặt</h1>
+      {(message || error) && <p role="status" className={`mt-4 rounded-xl p-3 text-sm ${error ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{error || message}</p>}
+      <section className="card mt-5">
+        <h2 className="font-bold">Thông tin cá nhân</h2>
+        <div className="mt-4 flex flex-wrap items-center gap-4">
+          {avatarUrl ? <img src={avatarUrl} alt="Ảnh đại diện" className="h-16 w-16 rounded-full object-cover"/> : <div className="grid h-16 w-16 place-items-center rounded-full bg-emerald-100 text-xl font-bold text-emerald-700">{user?.name?.slice(0, 1)}</div>}
+          <label className="btn-secondary cursor-pointer">Đổi ảnh<input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={uploadAvatar}/></label>
+          <div className="text-sm text-slate-500">{user?.email}<div className="mt-1">{user?.emailVerifiedAt ? 'Email đã xác thực' : 'Email chưa xác thực'}</div></div>
+        </div>
+        <form onSubmit={updateProfile} className="mt-4 flex flex-wrap gap-3"><input className="input max-w-sm" value={profile.name} onChange={(event) => setProfile({ name: event.target.value })} minLength={2} maxLength={100} required/><button className="btn-primary">Lưu tên</button></form>
+        {!user?.emailVerifiedAt && <div className="mt-4 flex flex-wrap gap-2"><button onClick={sendOtp} className="btn-secondary">Gửi OTP email</button><form onSubmit={verifyEmail} className="flex gap-2"><input className="input max-w-40" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="Mã 6 số" value={code} onChange={(event) => setCode(event.target.value)} required/><button className="btn-primary">Xác thực</button></form></div>}
+      </section>
+
+      <section className="card mt-5">
+        <h2 className="font-bold">Tùy chỉnh ứng dụng</h2>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <label className="text-sm">Giao diện<select className="input mt-1" value={settings.theme} onChange={(event) => changeSettings({ ...settings, theme: event.target.value })}><option value="light">Sáng</option><option value="dark">Tối</option><option value="system">Theo hệ thống</option></select></label>
+          <label className="text-sm">Ngôn ngữ<select className="input mt-1" value={settings.language} onChange={(event) => changeSettings({ ...settings, language: event.target.value })}><option value="vi">Tiếng Việt</option><option value="en">English</option></select></label>
+          <label className="text-sm">Tiền tệ hiển thị<select className="input mt-1" value={settings.currency} onChange={(event) => changeSettings({ ...settings, currency: event.target.value })}>{['VND','USD','EUR','JPY'].map((currency) => <option key={currency}>{currency}</option>)}</select></label>
+          <label className="text-sm">Định dạng ngày<select className="input mt-1" value={settings.dateFormat} onChange={(event) => changeSettings({ ...settings, dateFormat: event.target.value })}>{['dd/MM/yyyy','MM/dd/yyyy','yyyy-MM-dd'].map((format) => <option key={format}>{format}</option>)}</select></label>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-4">{Object.entries(settings.notificationPreferences).map(([kind, enabled]) => <label key={kind} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(event) => changeSettings({ ...settings, notificationPreferences: { ...settings.notificationPreferences, [kind]: event.target.checked } })}/>{kind}</label>)}</div>
+        <button onClick={saveSettings} className="btn-primary mt-5">Lưu cài đặt</button>
+      </section>
+
+      <section className="card mt-5">
+        <h2 className="font-bold">Đổi mật khẩu</h2>
+        <form onSubmit={changePassword} className="mt-4 grid gap-3 sm:grid-cols-2">
+          <input className="input" type="password" placeholder="Mật khẩu hiện tại" value={passwords.currentPassword} onChange={(event) => setPasswords({ ...passwords, currentPassword: event.target.value })} required/>
+          <input className="input" type="password" minLength={8} maxLength={128} placeholder="Mật khẩu mới (ít nhất 8 ký tự)" value={passwords.newPassword} onChange={(event) => setPasswords({ ...passwords, newPassword: event.target.value })} required/>
+          <button className="btn-primary sm:col-span-2 sm:justify-self-start">Đổi mật khẩu</button>
+        </form>
+      </section>
+
+      <section className="card mt-5">
+        <h2 className="font-bold">Phiên đăng nhập đang hoạt động</h2>
+        <div className="mt-3 divide-y">{sessions.map((session) => <div key={session.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div className="text-sm"><p>{session.current ? 'Phiên hiện tại' : session.userAgent || 'Thiết bị khác'}</p><p className="text-xs text-slate-400">{new Date(session.createdAt).toLocaleString('vi-VN')} · hết hạn {new Date(session.expiresAt).toLocaleDateString('vi-VN')}</p></div><button onClick={() => revokeSession(session.id)} className="btn-secondary">Thu hồi</button></div>)}</div>
+      </section>
+
+      <section className="card mt-5 border-red-100">
+        <h2 className="font-bold text-red-700">Xóa tài khoản và dữ liệu</h2>
+        <p className="mt-2 text-sm text-slate-500">Thao tác này xóa vĩnh viễn dữ liệu tài chính và không thể hoàn tác.</p>
+        <button onClick={deleteAccount} className="btn mt-4 bg-red-600 text-white hover:bg-red-700">Xóa tài khoản</button>
+      </section>
+    </div>
+  );
+}

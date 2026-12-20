@@ -1,0 +1,76 @@
+import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
+import { ZodError } from 'zod';
+import { Prisma } from '@prisma/client';
+import { prisma } from './config/prisma.js';
+import authRoutes from './routes/auth.routes.js';
+import financeRoutes from './routes/finance.routes.js';
+import aiRoutes from './routes/ai.routes.js';
+import { adminRequired, authRequired } from './middleware/auth.js';
+import workspaceRoutes from './routes/workspace.routes.js';
+import adminRoutes from './routes/admin.routes.js';
+import receiptsRoutes from './routes/receipts.routes.js';
+import reportsRoutes from './routes/reports.routes.js';
+
+const app = express();
+const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(helmet());
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(null, false);
+  }
+}));
+app.use(express.json({ limit: '1mb' }));
+
+app.get('/api/health', async (_req, res, next) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ ok: true, database: 'connected', service: 'SafeSpend API' });
+  } catch (error) {
+    next(error);
+  }
+});
+app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 }), authRoutes);
+app.use('/api/admin', authRequired, adminRequired, adminRoutes);
+app.use('/api', authRequired, financeRoutes);
+app.use('/api', authRequired, workspaceRoutes);
+app.use('/api', authRequired, receiptsRoutes);
+app.use('/api/reports', authRequired, reportsRoutes);
+app.use('/api/ai', authRequired, rateLimit({ windowMs: 60 * 1000, limit: 20 }), aiRoutes);
+
+app.use((_req, res) => res.status(404).json({ message: 'Không tìm thấy API' }));
+
+app.use((err, _req, res, _next) => {
+  if (err instanceof ZodError) {
+    return res.status(400).json({ message: err.issues[0]?.message || 'Dữ liệu không hợp lệ' });
+  }
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P2002') return res.status(409).json({ message: 'Dữ liệu đã tồn tại' });
+    if (err.code === 'P2025') return res.status(404).json({ message: 'Không tìm thấy dữ liệu' });
+    if (err.code === 'P2003') return res.status(400).json({ message: 'Tham chiếu dữ liệu không hợp lệ' });
+    if (err.code === 'P2034') return res.status(409).json({ message: 'Dữ liệu vừa được thay đổi đồng thời; vui lòng thử lại' });
+  }
+  if (err instanceof SyntaxError && 'body' in err) {
+    return res.status(400).json({ message: 'JSON không hợp lệ' });
+  }
+  if (err.name === 'MulterError') {
+    return res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ message: 'Ảnh tải lên không hợp lệ hoặc vượt quá 10MB' });
+  }
+  if (err.status === 413) return res.status(413).json({ message: 'Yêu cầu vượt quá giới hạn kích thước' });
+  if (Number.isInteger(err.status) && err.status >= 400 && err.status <= 599) {
+    return res.status(err.status).json({ message: err.message || 'Yêu cầu không thể hoàn tất' });
+  }
+  console.error(err);
+  res.status(500).json({ message: 'Đã xảy ra lỗi máy chủ' });
+});
+
+export default app;
+

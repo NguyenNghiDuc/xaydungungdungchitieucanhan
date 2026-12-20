@@ -1,0 +1,46 @@
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: safespend
+      MYSQL_USER: safespend
+      MYSQL_PASSWORD: safespend
+      MYSQL_ROOT_PASSWORD: safespend_root
+    ports:
+      - "3306:3306"
+    volumes:
+      - safespend_mysql:/var/lib/mysql
+      - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-psafespend"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    image: node:24-alpine
+    working_dir: /app
+    volumes:
+      - ./backend:/app
+    command: sh -c "npm install && npx prisma generate && npm run dev"
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: mysql://safespend:safespend@mysql:3306/safespend
+      SHADOW_DATABASE_URL: mysql://root:safespend_root@mysql:3306/safespend_shadow
+      JWT_SECRET: local-development-only-secret-change-before-deploy
+      JWT_EXPIRES_IN: 7d
+      PORT: 4000
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: qwen2.5:3b
+      CORS_ORIGIN: http://localhost:5173
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "4000:4000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  safespend_mysql:

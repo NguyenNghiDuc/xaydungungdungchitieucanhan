@@ -1,0 +1,41 @@
+import { createContext, useContext, useEffect, useState } from 'react';
+import { api } from '../services/api';
+
+const AuthContext = createContext(null);
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    if (!localStorage.getItem('safespend_token')) { setLoading(false); return; }
+    api.get('/auth/me').then(({ data }) => setUser(data)).catch(() => {
+      localStorage.removeItem('safespend_token');
+      localStorage.removeItem('safespend_refresh_token');
+    }).finally(() => setLoading(false));
+    const expire = () => setUser(null);
+    window.addEventListener('safespend:session-expired', expire);
+    return () => window.removeEventListener('safespend:session-expired', expire);
+  }, []);
+  const saveSession = (data) => {
+    localStorage.setItem('safespend_token', data.accessToken || data.token);
+    localStorage.setItem('safespend_refresh_token', data.refreshToken);
+    setUser(data.user);
+  };
+  const login = async (email, password) => {
+    const { data } = await api.post('/auth/login', { email, password });
+    saveSession(data);
+  };
+  const register = async (payload) => {
+    const { data } = await api.post('/auth/register', payload);
+    saveSession(data);
+  };
+  const logout = async () => {
+    try { await api.post('/auth/logout'); } finally {
+      localStorage.removeItem('safespend_token');
+      localStorage.removeItem('safespend_refresh_token');
+      setUser(null);
+    }
+  };
+  const updateUser = (updated) => setUser((current) => ({ ...current, ...updated }));
+  return <AuthContext.Provider value={{ user, loading, login, register, logout, updateUser }}>{children}</AuthContext.Provider>;
+}
+export const useAuth = () => useContext(AuthContext);

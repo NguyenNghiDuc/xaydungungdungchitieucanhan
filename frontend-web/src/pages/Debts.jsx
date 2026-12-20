@@ -1,0 +1,49 @@
+import { useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { api } from '../services/api';
+
+const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
+const blank = { type: 'payable', counterparty: '', principal: '', description: '', dueAt: '' };
+
+export default function Debts() {
+  const [data, setData] = useState({ items: [], totals: { payable: 0, receivable: 0 } });
+  const [wallets, setWallets] = useState([]);
+  const [form, setForm] = useState(blank);
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState('');
+  const load = async () => {
+    try { const [debts, walletResponse] = await Promise.all([api.get('/debts'), api.get('/wallets')]); setData(debts.data); setWallets(walletResponse.data); }
+    catch (error) { setMessage(error.response?.data?.message || 'Không thể tải các khoản nợ'); }
+  };
+  useEffect(() => { load(); }, []);
+  const submit = async (event) => {
+    event.preventDefault();
+    try {
+      await api.post('/debts', { ...form, principal: Number(form.principal), dueAt: form.dueAt ? new Date(`${form.dueAt}T23:59:59`).toISOString() : null });
+      setForm(blank); setOpen(false); setMessage('Đã tạo khoản nợ/cho vay'); await load();
+    } catch (error) { setMessage(error.response?.data?.message || 'Không thể tạo khoản nợ'); }
+  };
+  const pay = async (debt) => {
+    if (!wallets.length) return setMessage('Hãy tạo ví trước khi ghi nhận thanh toán');
+    const amount = Number(window.prompt(`Còn ${money(Number(debt.principal) - Number(debt.paidAmount))}. Nhập số tiền thanh toán:`));
+    if (!amount) return;
+    const walletId = wallets[0].id;
+    try { await api.post(`/debts/${debt.id}/payments`, { walletId, amount }); setMessage('Đã ghi nhận thanh toán'); await load(); }
+    catch (error) { setMessage(error.response?.data?.message || 'Không thể ghi nhận thanh toán'); }
+  };
+  const remove = async (debt) => {
+    if (!confirm(`Xóa khoản ghi nhận với ${debt.counterparty}?`)) return;
+    try { await api.delete(`/debts/${debt.id}`); setMessage('Đã xóa khoản nợ'); await load(); }
+    catch (error) { setMessage(error.response?.data?.message || 'Không thể xóa khoản nợ'); }
+  };
+  return <div>
+    <div className="flex items-center justify-between"><div><p className="text-sm text-slate-500">Theo dõi các khoản phải trả và phải thu</p><h1 className="mt-1 text-2xl font-bold">Khoản nợ</h1></div><button onClick={() => setOpen(true)} className="btn-primary"><Plus size={18}/>Thêm khoản</button></div>
+    {message && <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{message}</p>}
+    <div className="mt-5 grid gap-4 sm:grid-cols-2"><div className="card"><p className="text-sm text-slate-500">Cần trả</p><b className="mt-2 block text-2xl text-rose-600">{money(data.totals.payable)}</b></div><div className="card"><p className="text-sm text-slate-500">Cần thu</p><b className="mt-2 block text-2xl text-emerald-600">{money(data.totals.receivable)}</b></div></div>
+    <div className="card mt-5 divide-y">{data.items.map((debt) => {
+      const remaining = Math.max(0, Number(debt.principal) - Number(debt.paidAmount));
+      return <div key={debt.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><p className="font-semibold">{debt.counterparty} · {debt.type === 'payable' ? 'Phải trả' : 'Phải thu'}</p><p className="mt-1 text-sm text-slate-500">{debt.description || 'Không có ghi chú'}{debt.dueAt ? ` · Hạn ${new Date(debt.dueAt).toLocaleDateString('vi-VN')}` : ''}</p><p className="mt-1 text-sm">Còn {money(remaining)} / {money(debt.principal)} · {debt.status}</p></div><div className="flex gap-2">{remaining > 0 && <button className="btn-secondary" onClick={() => pay(debt)}>Thanh toán</button>}<button className="btn-secondary" onClick={() => remove(debt)}>Xóa</button></div></div>;
+    })}{!data.items.length && <p className="py-12 text-center text-sm text-slate-400">Chưa có khoản nợ hoặc cho vay.</p>}</div>
+    {open && <div className="fixed inset-0 z-20 grid place-items-center bg-slate-950/40 p-4"><form onSubmit={submit} className="w-full max-w-md rounded-2xl bg-white p-6"><h2 className="font-bold">Thêm khoản ghi nhận</h2><label className="label mt-4">Loại</label><select className="input" value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}><option value="payable">Tôi đang nợ</option><option value="receivable">Người khác nợ tôi</option></select><label className="label mt-4">Người vay/cho vay</label><input className="input" value={form.counterparty} onChange={(event) => setForm({ ...form, counterparty: event.target.value })} required/><label className="label mt-4">Số tiền</label><input className="input" type="number" min="0.01" step="0.01" value={form.principal} onChange={(event) => setForm({ ...form, principal: event.target.value })} required/><label className="label mt-4">Ngày đến hạn</label><input className="input" type="date" value={form.dueAt} onChange={(event) => setForm({ ...form, dueAt: event.target.value })}/><label className="label mt-4">Ghi chú</label><input className="input" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })}/><div className="mt-6 flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setOpen(false)}>Hủy</button><button className="btn-primary">Lưu</button></div></form></div>}
+  </div>;
+}
