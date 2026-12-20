@@ -53,7 +53,7 @@ app.use('/api', authRequired, groupsRoutes);
 app.use('/api', authRequired, calendarRoutes);
 app.use('/api/push', authRequired, pushRoutes);
 app.use('/api/reports', authRequired, reportsRoutes);
-app.use('/api/forecast', authRequired, forecastRoutes);
+app.use('/api', authRequired, forecastRoutes);
 app.use('/api/ai', authRequired, rateLimit({ windowMs: 60 * 1000, limit: 20 }), aiRoutes);
 
 app.use((_req, res) => res.status(404).json({ message: 'Không tìm thấy API' }));
