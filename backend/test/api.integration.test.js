@@ -252,6 +252,11 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   });
   assert.equal(contribution.response.status, 201);
   assert.equal(Number(contribution.data.goal.savedAmount), 50);
+  const goalOverview = await request('/goals', { token: tokenA });
+  assert.equal(goalOverview.response.status, 200);
+  assert.equal(Number(goalOverview.data[0].savedAmount), 50);
+  assert.equal(Number(goalOverview.data[0].remainingAmount), 450);
+  assert.equal(Number(goalOverview.data[0].recentSaved), 50);
   const foreignGoal = await request(`/goals/${goal.data.id}/contributions`, {
     token: tokenB,
     method: 'POST',
