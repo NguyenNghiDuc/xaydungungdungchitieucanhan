@@ -13,6 +13,7 @@ export default function Settings() {
   const [settings, setSettings] = useState(initialSettings);
   const [sessions, setSessions] = useState([]);
   const [securityActivity, setSecurityActivity] = useState([]);
+  const [securityRisk, setSecurityRisk] = useState(null);
   const [code, setCode] = useState('');
   const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '' });
   const [avatarUrl, setAvatarUrl] = useState('');
@@ -21,6 +22,7 @@ export default function Settings() {
 
   const loadSessions = () => api.get('/auth/sessions').then(({ data }) => setSessions(data));
   const loadSecurityActivity = () => api.get('/auth/security/activity').then(({ data }) => setSecurityActivity(data));
+  const loadSecurityRisk = () => api.get('/auth/security/risk').then(({ data }) => setSecurityRisk(data));
   useEffect(() => {
     api.get('/settings').then(({ data }) => {
       setSettings({ ...initialSettings, ...data, notificationPreferences: { ...initialSettings.notificationPreferences, ...data.notificationPreferences } });
@@ -28,6 +30,7 @@ export default function Settings() {
     }).catch((failure) => setError(failure.response?.data?.message || 'Không thể tải cài đặt'));
     loadSessions().catch((failure) => setError(failure.response?.data?.message || 'Không thể tải phiên đăng nhập'));
     loadSecurityActivity().catch(() => setSecurityActivity([]));
+    loadSecurityRisk().catch(() => setSecurityRisk(null));
     if (user?.avatar) {
       api.get(user.avatar.replace('/api', ''), { responseType: 'blob' })
         .then(({ data }) => setAvatarUrl(URL.createObjectURL(data)))
@@ -85,12 +88,14 @@ export default function Settings() {
       setPasswords({ currentPassword: '', newPassword: '' });
       await loadSessions();
       await loadSecurityActivity();
+      await loadSecurityRisk();
     }, 'Đã đổi mật khẩu');
   };
   const revokeSession = (id) => save(async () => {
     await api.delete(`/auth/sessions/${id}`);
     await loadSessions();
     await loadSecurityActivity();
+    await loadSecurityRisk();
   }, 'Đã thu hồi phiên đăng nhập');
   const deleteAccount = async () => {
     const password = window.prompt('Nhập mật khẩu để xác nhận xóa toàn bộ tài khoản và dữ liệu');
@@ -145,13 +150,18 @@ export default function Settings() {
       <section className="card mt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold">Hoạt động bảo mật gần đây</h2>
-          <button onClick={() => save(loadSecurityActivity, 'Đã cập nhật hoạt động bảo mật')} className="btn-secondary">Làm mới</button>
+          <button onClick={() => save(async () => { await Promise.all([loadSecurityActivity(), loadSecurityRisk()]); }, 'Đã cập nhật hoạt động bảo mật')} className="btn-secondary">Làm mới</button>
         </div>
-        <p className="mt-1 text-xs text-slate-500">SafeSpend ghi nhận lần đăng nhập và cảnh báo khi phát hiện User-Agent/thiết bị mới. Địa chỉ IP có thể thay đổi theo mạng.</p>
+        <p className="mt-1 text-xs text-slate-500">SafeSpend ghi nhận lần đăng nhập, thiết bị/IP mới và các lần nhập sai mật khẩu. IP có thể thay đổi theo mạng; cảnh báo là tín hiệu cần kiểm tra, không phải kết luận bị xâm nhập.</p>
+        {securityRisk && <div className={`mt-3 rounded-xl p-3 text-sm ${securityRisk.highRisk ? 'bg-amber-50 text-amber-800' : 'bg-slate-50 text-slate-700'}`}>
+          <p className="font-semibold">{securityRisk.highRisk ? 'Cần kiểm tra bảo mật' : 'Tổng quan rủi ro đăng nhập'}</p>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3"><div><strong>{securityRisk.failedAttempts24h}</strong><p className="text-xs">Lần nhập sai / 24h</p></div><div><strong>{securityRisk.distinctFailureIps24h}</strong><p className="text-xs">IP nhập sai</p></div><div><strong>{securityRisk.unfamiliarLogins30d}</strong><p className="text-xs">Đăng nhập lạ / 30 ngày</p></div></div>
+          <p className="mt-2 text-xs">{securityRisk.message}</p>
+        </div>}
         <div className="mt-3 divide-y">
           {securityActivity.length ? securityActivity.map((event) => <div key={event.id} className="py-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={event.newDevice ? 'font-semibold text-amber-700' : 'font-medium'}>{event.newDevice ? 'Đăng nhập từ thiết bị mới' : 'Đăng nhập tài khoản'}</span>
+              <span className={event.newDevice || event.newIp || event.failed ? 'font-semibold text-amber-700' : 'font-medium'}>{event.failed ? 'Đăng nhập thất bại' : event.newDevice ? 'Đăng nhập từ thiết bị mới' : event.newIp ? 'Đăng nhập từ IP mới' : 'Đăng nhập tài khoản'}</span>
               {event.current && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Phiên hiện tại</span>}
             </div>
             <p className="mt-1 text-xs text-slate-500">{new Date(event.createdAt).toLocaleString('vi-VN')} · IP: {event.ipAddress || 'Không xác định'}</p>
