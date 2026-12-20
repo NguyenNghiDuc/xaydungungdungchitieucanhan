@@ -194,6 +194,23 @@ router.post('/logout', authRequired, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get('/security/activity', authRequired, async (req, res, next) => {
+  try {
+    const events = await prisma.auditLog.findMany({
+      where: { actorUserId: req.userId, action: { startsWith: 'security.' } },
+      select: { id: true, action: true, targetId: true, metadata: true, createdAt: true },
+      orderBy: { createdAt: 'desc' }, take: 30
+    });
+    res.json(events.map((event) => ({
+      id: event.id, action: event.action, createdAt: event.createdAt,
+      ipAddress: event.metadata?.ipAddress || null,
+      userAgent: event.metadata?.userAgent || null,
+      newDevice: Boolean(event.metadata?.newDevice),
+      current: event.targetId === req.sessionId
+    })));
+  } catch (error) { next(error); }
+});
+
 router.get('/sessions', authRequired, async (req, res, next) => {
   try {
     const sessions = await prisma.authSession.findMany({
