@@ -17,8 +17,12 @@ router.get('/expense-groups', async (req, res, next) => {
     const result = groups.map((group) => {
       const balances = Object.fromEntries(group.members.map((member) => [member.id, 0]));
       for (const expense of group.expenses) {
-        for (const share of expense.shares) balances[share.memberId] -= Number(share.amount);
-        balances[expense.paidById] += Number(expense.amount);
+        for (const share of expense.shares) {
+          if (share.memberId !== expense.paidById && !share.isPaid) {
+            balances[share.memberId] -= Number(share.amount);
+            balances[expense.paidById] += Number(share.amount);
+          }
+        }
       }
       return { ...group, balances: group.members.map((member) => ({ member, balance: balances[member.id] || 0 })) };
     });
