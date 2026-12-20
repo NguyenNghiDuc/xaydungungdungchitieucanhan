@@ -62,7 +62,7 @@ export async function notifyLowWalletBalance(tx, { userId, walletId, now = new D
   });
   if (settings?.notificationPreferences?.wallet === false) return null;
   const wallet = await tx.wallet.findFirst({ where: { id: walletId, userId } });
-  if (!wallet || Number(wallet.balance) >= LOW_BALANCE_LIMIT) return null;
+  if (!wallet || wallet.currency !== 'VND' || Number(wallet.balance) >= LOW_BALANCE_LIMIT) return null;
   const day = now.toISOString().slice(0, 10);
   return tx.notification.createMany({
     data: [{
@@ -88,11 +88,11 @@ export async function notifySpendingAnomaly(tx, { userId, categoryId, transactio
   const priorStart = new Date(Date.UTC(transactionDate.getUTCFullYear(), transactionDate.getUTCMonth() - 3, 1));
   const [current, prior] = await Promise.all([
     tx.transaction.aggregate({
-      where: { userId, categoryId, type: 'expense', date: { gte: monthStart, lt: nextMonth } },
+      where: { userId, categoryId, type: 'expense', date: { gte: monthStart, lt: nextMonth }, wallet: { currency: 'VND' } },
       _sum: { amount: true }
     }),
     tx.transaction.aggregate({
-      where: { userId, categoryId, type: 'expense', date: { gte: priorStart, lt: monthStart } },
+      where: { userId, categoryId, type: 'expense', date: { gte: priorStart, lt: monthStart }, wallet: { currency: 'VND' } },
       _sum: { amount: true }
     })
   ]);
