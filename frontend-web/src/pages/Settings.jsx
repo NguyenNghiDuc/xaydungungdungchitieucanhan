@@ -12,6 +12,7 @@ export default function Settings() {
   const [profile, setProfile] = useState({ name: user?.name || '' });
   const [settings, setSettings] = useState(initialSettings);
   const [sessions, setSessions] = useState([]);
+  const [securityActivity, setSecurityActivity] = useState([]);
   const [code, setCode] = useState('');
   const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '' });
   const [avatarUrl, setAvatarUrl] = useState('');
@@ -19,12 +20,14 @@ export default function Settings() {
   const [error, setError] = useState('');
 
   const loadSessions = () => api.get('/auth/sessions').then(({ data }) => setSessions(data));
+  const loadSecurityActivity = () => api.get('/auth/security/activity').then(({ data }) => setSecurityActivity(data));
   useEffect(() => {
     api.get('/settings').then(({ data }) => {
       setSettings({ ...initialSettings, ...data, notificationPreferences: { ...initialSettings.notificationPreferences, ...data.notificationPreferences } });
       document.documentElement.dataset.theme = data.theme || 'light';
     }).catch((failure) => setError(failure.response?.data?.message || 'Không thể tải cài đặt'));
     loadSessions().catch((failure) => setError(failure.response?.data?.message || 'Không thể tải phiên đăng nhập'));
+    loadSecurityActivity().catch(() => setSecurityActivity([]));
     if (user?.avatar) {
       api.get(user.avatar.replace('/api', ''), { responseType: 'blob' })
         .then(({ data }) => setAvatarUrl(URL.createObjectURL(data)))
@@ -81,11 +84,13 @@ export default function Settings() {
       await api.put('/auth/password', passwords);
       setPasswords({ currentPassword: '', newPassword: '' });
       await loadSessions();
+      await loadSecurityActivity();
     }, 'Đã đổi mật khẩu');
   };
   const revokeSession = (id) => save(async () => {
     await api.delete(`/auth/sessions/${id}`);
     await loadSessions();
+    await loadSecurityActivity();
   }, 'Đã thu hồi phiên đăng nhập');
   const deleteAccount = async () => {
     const password = window.prompt('Nhập mật khẩu để xác nhận xóa toàn bộ tài khoản và dữ liệu');
@@ -135,6 +140,24 @@ export default function Settings() {
       <section className="card mt-5">
         <h2 className="font-bold">Phiên đăng nhập đang hoạt động</h2>
         <div className="mt-3 divide-y">{sessions.map((session) => <div key={session.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div className="text-sm"><p>{session.current ? 'Phiên hiện tại' : session.userAgent || 'Thiết bị khác'}</p><p className="text-xs text-slate-400">{new Date(session.createdAt).toLocaleString('vi-VN')} · hết hạn {new Date(session.expiresAt).toLocaleDateString('vi-VN')}</p></div><button onClick={() => revokeSession(session.id)} className="btn-secondary">Thu hồi</button></div>)}</div>
+      </section>
+
+      <section className="card mt-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-bold">Hoạt động bảo mật gần đây</h2>
+          <button onClick={() => save(loadSecurityActivity, 'Đã cập nhật hoạt động bảo mật')} className="btn-secondary">Làm mới</button>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">SafeSpend ghi nhận lần đăng nhập và cảnh báo khi phát hiện User-Agent/thiết bị mới. Địa chỉ IP có thể thay đổi theo mạng.</p>
+        <div className="mt-3 divide-y">
+          {securityActivity.length ? securityActivity.map((event) => <div key={event.id} className="py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={event.newDevice ? 'font-semibold text-amber-700' : 'font-medium'}>{event.newDevice ? 'Đăng nhập từ thiết bị mới' : 'Đăng nhập tài khoản'}</span>
+              {event.current && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Phiên hiện tại</span>}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">{new Date(event.createdAt).toLocaleString('vi-VN')} · IP: {event.ipAddress || 'Không xác định'}</p>
+            <p className="mt-1 break-words text-xs text-slate-400">{event.userAgent || 'Không có thông tin trình duyệt'}</p>
+          </div>) : <p className="py-3 text-sm text-slate-500">Chưa có hoạt động bảo mật được ghi nhận.</p>}
+        </div>
       </section>
 
       <section className="card mt-5 border-red-100">
