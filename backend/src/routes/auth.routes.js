@@ -68,7 +68,7 @@ async function createSession(user, req, { detectNewDevice = false } = {}) {
     } });
     if (isNewDevice) {
       const fingerprint = crypto.createHash('sha256').update(userAgent || 'unknown').digest('hex').slice(0, 24);
-      await prisma.notification.createMany({ data: [{
+      const created = await prisma.notification.createMany({ data: [{
         userId: user.id, kind: 'system', title: 'Đăng nhập từ thiết bị mới',
         body: `Tài khoản vừa đăng nhập từ một trình duyệt/thiết bị chưa từng dùng. IP: ${req.ip || 'không xác định'}. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.`,
         dedupeKey: `security-new-device:${user.id}:${fingerprint}`
@@ -161,6 +161,25 @@ router.post('/login', async (req, res, next) => {
     const data = z.object({ email: z.string().email(), password: z.string().min(1) }).strict().parse(req.body);
     const user = await prisma.user.findUnique({ where: { email: data.email.toLowerCase() } });
     if (!user || !(await bcrypt.compare(data.password, user.password))) {
+      if (user) {
+        const now = new Date();
+        const recentFailures = await prisma.auditLog.count({
+          where: { actorUserId: user.id, action: 'security.login_failed', createdAt: { gte: new Date(now.getTime() - 15 * 60 * 1000) } }
+        });
+        await prisma.auditLog.create({ data: {
+          actorUserId: user.id, action: 'security.login_failed', targetType: 'user', targetId: user.id,
+          metadata: { ipAddress: req.ip?.slice(0, 64) || null, userAgent: req.get('user-agent')?.slice(0, 500) || null }
+        } });
+        if (recentFailures + 1 === 5 || (recentFailures + 1) % 10 === 0) {
+          const windowKey = Math.floor(now.getTime() / (15 * 60 * 1000));
+          const created = await prisma.notification.createMany({ data: [{
+            userId: user.id, kind: 'system', title: 'Cảnh báo nhiều lần đăng nhập thất bại',
+            body: 'Tài khoản vừa có ' + (recentFailures + 1) + ' lần đăng nhập sai trong khoảng 15 phút. Nếu không phải bạn, hãy đổi mật khẩu và kiểm tra phiên đăng nhập.',
+            dedupeKey: 'security-login-failures:' + user.id + ':' + windowKey
+          }], skipDuplicates: true });
+          if (created.count) sendPushToUser(prisma, { userId: user.id, title: 'Nhiều lần đăng nhập thất bại', body: 'Tài khoản có nhiều lần nhập sai mật khẩu trong 15 phút. Hãy kiểm tra bảo mật.', data: { kind: 'security' } }).catch((error) => console.error('Security push failed:', error.message));
+        }
+      }
       return res.status(401).json({ message: 'Email hoặc mật khẩu không đúng' });
     }
     if (user.status !== 'active') return res.status(403).json({ message: 'Tài khoản đã bị khóa' });
