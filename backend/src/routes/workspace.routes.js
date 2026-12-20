@@ -396,6 +396,7 @@ router.post('/debts/:id/payments', async (req, res, next) => {
       } else {
         await tx.wallet.update({ where: { id: wallet.id }, data: { balance: { increment: data.amount } } });
       }
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: wallet.id });
       const paidAmount = Number(debt.paidAmount) + data.amount;
       const updatedDebt = await tx.debt.update({
         where: { id: debt.id },
