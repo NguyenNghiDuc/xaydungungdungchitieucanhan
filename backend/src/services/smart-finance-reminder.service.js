@@ -72,7 +72,7 @@ export async function runSmartFinanceReminders(now = new Date()) {
     const todayExpenses = vnd.filter((item) => item.type === 'expense'
       && item.date >= today && item.date < tomorrow);
     const weekExpenses = vnd.filter((item) => item.type === 'expense'
-      && item.date >= weekStart && item.date < weekEnd);
+      && item.date >= weekStart && item.date <= now && item.date < weekEnd);
     const todayTotal = todayExpenses.reduce((sum, item) => sum + Number(item.amount), 0);
     const weekTotal = weekExpenses.reduce((sum, item) => sum + Number(item.amount), 0);
     const elapsedDays = Math.min(7, Math.max(1, Math.floor((today - weekStart) / 86400000) + 1));
