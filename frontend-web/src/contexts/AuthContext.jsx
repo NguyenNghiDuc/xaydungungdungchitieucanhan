@@ -22,7 +22,14 @@ export function AuthProvider({ children }) {
   };
   const login = async (email, password) => {
     const { data } = await api.post('/auth/login', { email, password });
+    if (data.requiresTwoFactor) return data;
     saveSession(data);
+    return data;
+  };
+  const verifyTwoFactorLogin = async (challengeToken, code) => {
+    const { data } = await api.post('/auth/login/2fa/verify', { challengeToken, code });
+    saveSession(data);
+    return data;
   };
   const register = async (payload) => {
     const { data } = await api.post('/auth/register', payload);
@@ -36,6 +43,6 @@ export function AuthProvider({ children }) {
     }
   };
   const updateUser = (updated) => setUser((current) => ({ ...current, ...updated }));
-  return <AuthContext.Provider value={{ user, loading, login, register, logout, updateUser }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, login, verifyTwoFactorLogin, register, logout, updateUser }}>{children}</AuthContext.Provider>;
 }
 export const useAuth = () => useContext(AuthContext);
