@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
 import { serialize } from '../utils/serialize.js';
 import { Prisma } from '@prisma/client';
-import { notifyBudgetThresholds } from '../services/notification.service.js';
+import { notifyBudgetThresholds, notifyLowWalletBalance, notifySpendingAnomaly } from '../services/notification.service.js';
 
 const router = Router();
 const amountSchema = z.coerce.number().finite().positive().max(9_999_999_999_999.99);
@@ -269,8 +269,10 @@ router.post('/transactions', async (req, res, next) => {
       } else {
         await tx.wallet.update({ where: { id: data.walletId }, data: { balance: { increment: data.amount } } });
       }
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: data.walletId, now: created.date });
       if (data.categoryId && data.type === 'expense') {
         await notifyBudgetThresholds(tx, { userId: req.userId, categoryId: data.categoryId, transactionDate: created.date });
+        await notifySpendingAnomaly(tx, { userId: req.userId, categoryId: data.categoryId, transactionDate: created.date });
       }
       return created;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
