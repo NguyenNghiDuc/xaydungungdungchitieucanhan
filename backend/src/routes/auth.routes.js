@@ -42,15 +42,25 @@ function createAccessToken(user, sessionId) {
 
 async function createSession(user, req, { detectNewDevice = false } = {}) {
   const userAgent = req.get('user-agent')?.slice(0, 500) || null;
-  const previousSessions = detectNewDevice ? await prisma.authSession.findMany({
-    where: { userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } },
-    select: { userAgent: true, ipAddress: true }, orderBy: { createdAt: 'desc' }, take: 30
-  }) : [];
-  const isNewDevice = detectNewDevice && previousSessions.length > 0 &&
-    !previousSessions.some((item) => item.userAgent && item.userAgent === userAgent);
   const ipAddress = req.ip?.slice(0, 64) || null;
-  const isNewIp = detectNewDevice && previousSessions.length > 0 && ipAddress &&
-    !previousSessions.some((item) => item.ipAddress === ipAddress);
+  const historySince = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  const [previousSessions, previousLogins] = detectNewDevice ? await Promise.all([
+    prisma.authSession.findMany({
+      where: { userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { userAgent: true, ipAddress: true }, orderBy: { createdAt: 'desc' }, take: 30
+    }),
+    prisma.auditLog.findMany({
+      where: { actorUserId: user.id, action: { in: ['security.login', 'security.new_device_login', 'security.new_ip_login', 'security.unusual_login_time'] }, createdAt: { gte: historySince } },
+      select: { metadata: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 100
+    })
+  ]) : [[], []];
+  const knownUserAgents = [...previousSessions.map((item) => item.userAgent), ...previousLogins.map((item) => item.metadata?.userAgent)].filter(Boolean);
+  const knownIps = [...previousSessions.map((item) => item.ipAddress), ...previousLogins.map((item) => item.metadata?.ipAddress)].filter(Boolean);
+  const isNewDevice = detectNewDevice && knownUserAgents.length > 0 && !knownUserAgents.includes(userAgent);
+  const isNewIp = detectNewDevice && Boolean(ipAddress) && knownIps.length > 0 && !knownIps.includes(ipAddress);
+  const currentUtcHour = new Date().getUTCHours();
+  const unusualLoginTime = detectNewDevice && previousLogins.length >= 5 &&
+    !previousLogins.some((item) => new Date(item.createdAt).getUTCHours() === currentUtcHour);
 
   const refreshToken = crypto.randomBytes(48).toString('base64url');
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
@@ -64,25 +74,25 @@ async function createSession(user, req, { detectNewDevice = false } = {}) {
     }
   });
   if (detectNewDevice) {
+    const loginMetadata = { userAgent, ipAddress, newDevice: isNewDevice, newIp: Boolean(isNewIp), unusualLoginTime, loginHourUtc: currentUtcHour };
     await prisma.auditLog.create({ data: {
       actorUserId: user.id, action: isNewDevice ? 'security.new_device_login' : isNewIp ? 'security.new_ip_login' : 'security.login',
-      targetType: 'auth_session', targetId: session.id,
-      metadata: { userAgent, ipAddress, newDevice: isNewDevice, newIp: Boolean(isNewIp) }
+      targetType: 'auth_session', targetId: session.id, metadata: loginMetadata
     } });
-    if (isNewDevice || isNewIp) {
+    if (unusualLoginTime) await prisma.auditLog.create({ data: {
+      actorUserId: user.id, action: 'security.unusual_login_time', targetType: 'auth_session', targetId: session.id, metadata: loginMetadata
+    } });
+    if (isNewDevice || isNewIp || unusualLoginTime) {
       const fingerprint = crypto.createHash('sha256').update((userAgent || 'unknown') + '|' + (ipAddress || 'unknown')).digest('hex').slice(0, 24);
+      const title = isNewDevice ? 'Đăng nhập từ thiết bị mới' : isNewIp ? 'Đăng nhập từ IP mới' : 'Đăng nhập vào khung giờ bất thường';
+      const reasons = [isNewDevice ? 'thiết bị/trình duyệt mới' : null, isNewIp ? 'IP chưa ghi nhận trong 90 ngày' : null, unusualLoginTime ? 'khung giờ UTC chưa xuất hiện trong lịch sử' : null].filter(Boolean).join(', ');
+      const body = 'SafeSpend phát hiện ' + reasons + '. IP: ' + (ipAddress || 'không xác định') + '. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.';
       const created = await prisma.notification.createMany({ data: [{
-        userId: user.id, kind: 'system', title: isNewDevice ? 'Đăng nhập từ thiết bị mới' : 'Đăng nhập từ địa chỉ IP mới',
-        body: (isNewDevice ? 'Tài khoản vừa đăng nhập từ một trình duyệt/thiết bị chưa từng dùng. ' : 'Tài khoản vừa đăng nhập từ địa chỉ IP chưa từng ghi nhận. ') + 'IP: ' + (ipAddress || 'không xác định') + '. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.',
-        dedupeKey: `security-new-device:${user.id}:${fingerprint}`
+        userId: user.id, kind: 'system', title, body,
+        dedupeKey: `security-login-anomaly:${user.id}:${fingerprint}:${new Date().toISOString().slice(0, 10)}`
       }], skipDuplicates: true });
-      if (created.count) {
-        sendPushToUser(prisma, {
-          userId: user.id, title: isNewDevice ? 'Đăng nhập từ thiết bị mới' : 'Đăng nhập từ IP mới',
-          body: 'Có lượt đăng nhập từ thiết bị hoặc địa chỉ IP chưa từng ghi nhận. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.',
-          data: { kind: 'security' }
-        }).catch((error) => console.error('Security push failed:', error.message));
-      }
+      if (created.count) sendPushToUser(prisma, { userId: user.id, title, body, data: { kind: 'security' } })
+        .catch((error) => console.error('Security push failed:', error.message));
     }
   }
   const accessToken = createAccessToken(user, session.id);
@@ -316,18 +326,35 @@ router.get('/security/risk', authRequired, async (req, res, next) => {
   try {
     const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const [failures, recentEvents] = await Promise.all([
+    const since90d = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+    const [failures, recentEvents, loginHistory] = await Promise.all([
       prisma.auditLog.findMany({ where: { actorUserId: req.userId, action: 'security.login_failed', createdAt: { gte: since24h } }, select: { metadata: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 200 }),
-      prisma.auditLog.findMany({ where: { actorUserId: req.userId, action: { in: ['security.new_device_login', 'security.new_ip_login'] }, createdAt: { gte: since30d } }, select: { action: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 100 })
+      prisma.auditLog.findMany({ where: { actorUserId: req.userId, action: { in: ['security.new_device_login', 'security.new_ip_login'] }, createdAt: { gte: since30d } }, select: { action: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 100 }),
+      prisma.auditLog.findMany({ where: { actorUserId: req.userId, action: { in: ['security.login', 'security.new_device_login', 'security.new_ip_login'] }, createdAt: { gte: since90d } }, select: { action: true, metadata: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 100 })
     ]);
     const failureIps = [...new Set(failures.map((item) => item.metadata?.ipAddress).filter(Boolean))];
-    const highRisk = failures.length >= 5 || failureIps.length >= 3;
+    const latestLogin = loginHistory[0] || null;
+    const priorLoginHours = loginHistory.slice(1).map((item) => new Date(item.createdAt).getUTCHours());
+    const usualLoginHoursUtc = [...new Set(priorLoginHours)].sort((a, b) => a - b);
+    const latestLoginHourUtc = latestLogin ? new Date(latestLogin.createdAt).getUTCHours() : null;
+    const unusualLoginTime = Boolean(latestLogin && priorLoginHours.length >= 5 && !priorLoginHours.includes(latestLoginHourUtc));
+    const unusualTimeEvents = await prisma.auditLog.count({ where: { actorUserId: req.userId, action: 'security.unusual_login_time', createdAt: { gte: since30d } } });
+    const unfamiliarIpEvents = recentEvents.filter((event) => event.action === 'security.new_ip_login').length;
+    const highRisk = failures.length >= 5 || failureIps.length >= 3 || (unusualLoginTime && unfamiliarIpEvents > 0);
+    const signals = [
+      ...(failures.length ? [{ code: 'failed_attempts', count: failures.length, severity: failures.length >= 5 ? 'high' : 'medium' }] : []),
+      ...(failureIps.length >= 2 ? [{ code: 'multiple_failure_ips', count: failureIps.length, severity: failureIps.length >= 3 ? 'high' : 'medium' }] : []),
+      ...(recentEvents.length ? [{ code: 'unfamiliar_device_or_ip', count: recentEvents.length, severity: 'medium' }] : []),
+      ...(unusualLoginTime ? [{ code: 'unusual_login_time_utc', hourUtc: latestLoginHourUtc, severity: 'medium' }] : [])
+    ];
     res.json({
       failedAttempts24h: failures.length, distinctFailureIps24h: failureIps.length,
-      unfamiliarLogins30d: recentEvents.length, highRisk,
-      level: highRisk ? 'warning' : failures.length > 0 || recentEvents.length > 0 ? 'review' : 'normal',
+      unfamiliarLogins30d: recentEvents.length, unusualTimeEvents30d: unusualTimeEvents,
+      unusualLoginTime, latestLoginHourUtc, usualLoginHoursUtc, loginHistoryDays: 90,
+      signals, highRisk,
+      level: highRisk ? 'warning' : signals.length ? 'review' : 'normal',
       latestFailureAt: failures[0]?.createdAt || null,
-      message: highRisk ? 'Có nhiều lần đăng nhập thất bại hoặc thử đăng nhập từ nhiều địa chỉ IP. Hãy kiểm tra hoạt động và cân nhắc đổi mật khẩu.' : 'Chưa phát hiện dấu hiệu đăng nhập rủi ro cao theo các ngưỡng hiện tại.'
+      message: highRisk ? 'Có nhiều tín hiệu bất thường về đăng nhập. Hãy kiểm tra lịch sử và thiết bị; SafeSpend không tự khóa tài khoản.' : signals.length ? 'Có tín hiệu cần kiểm tra. IP và giờ UTC có thể thay đổi theo mạng hoặc lịch sinh hoạt.' : 'Chưa phát hiện dấu hiệu đăng nhập rủi ro theo các quy tắc hiện tại.'
     });
   } catch (error) { next(error); }
 });
