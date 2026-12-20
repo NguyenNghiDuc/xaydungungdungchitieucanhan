@@ -323,8 +323,10 @@ router.put('/transactions/:id', async (req, res, next) => {
       } else {
         await tx.wallet.update({ where: { id: updated.walletId }, data: { balance: { increment: updated.amount } } });
       }
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: updated.walletId });
       if (updated.categoryId && updated.type === 'expense') {
         await notifyBudgetThresholds(tx, { userId: req.userId, categoryId: updated.categoryId, transactionDate: updated.date });
+        await notifySpendingAnomaly(tx, { userId: req.userId, categoryId: updated.categoryId, transactionDate: updated.date });
       }
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     res.json(serialize(await prisma.transaction.findUnique({
