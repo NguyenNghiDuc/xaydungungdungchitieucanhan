@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import { runGoalReminders } from '../src/services/recurring.service.js';
+import { runSmartFinanceReminders } from '../src/services/smart-finance-reminder.service.js';
 
 const prisma = new PrismaClient();
 const api = process.env.TEST_API_URL || 'http://localhost:4000/api';
@@ -345,6 +346,17 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   const isolatedWeeklyPlan = await request('/ai/agent/weekly-plan', { token: tokenB });
   assert.equal(isolatedWeeklyPlan.response.status, 200);
   assert.equal(isolatedWeeklyPlan.data.days.length, 7);
+
+  const savedReminderSettings = await request('/settings', {
+    token: tokenB, method: 'PUT',
+    body: { notificationPreferences: { daily: true, weekly: true } }
+  });
+  assert.equal(savedReminderSettings.response.status, 200);
+  assert.equal(savedReminderSettings.data.notificationPreferences.daily, true);
+  await runSmartFinanceReminders(new Date('2026-12-20T13:30:00.000Z'));
+  const proactiveNotifications = await request('/notifications', { token: tokenB });
+  assert.ok(proactiveNotifications.data.some((item) => item.kind === 'daily' && item.title === 'Bạn chưa ghi nhận chi tiêu hôm nay'));
+  assert.ok(proactiveNotifications.data.some((item) => item.kind === 'weekly' && item.title === 'Tổng kết tài chính tuần'));
 
   const aiStatus = await request('/ai/status', { token: tokenA });
   assert.equal(aiStatus.response.status, 200);
