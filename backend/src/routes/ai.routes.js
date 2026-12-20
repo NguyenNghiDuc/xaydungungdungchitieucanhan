@@ -62,8 +62,7 @@ router.delete('/conversations/:id', async (req, res, next) => {
 
 async function buildFinancialContext(userId) {
   const now = new Date();
-  const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const historyStart = new Date(now.getFullYear(), now.getMonth() - 6, 1);
+  const historyStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 6, 1));
   const [transactions, budgets, wallets, goals, debts] = await Promise.all([
     prisma.transaction.findMany({
       where: { userId, date: { gte: historyStart } },
@@ -83,7 +82,7 @@ async function buildFinancialContext(userId) {
   const expenseByCategory = new Map();
   const monthly = new Map();
   for (let offset = 5; offset >= 0; offset -= 1) {
-    const date = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1));
     monthly.set(date.toISOString().slice(0, 7), { income: 0, expense: 0, transactions: 0 });
   }
   for (const item of vndTransactions) {
