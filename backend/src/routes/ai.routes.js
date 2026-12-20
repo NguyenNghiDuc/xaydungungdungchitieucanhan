@@ -197,6 +197,168 @@ router.post('/chat', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+
+function monthStartUtc(date) {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+}
+
+router.get('/agent/insights', async (req, res, next) => {
+  try {
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1));
+    const [transactions, budgets, goals, wallets, debts] = await Promise.all([
+      prisma.transaction.findMany({
+        where: { userId: req.userId, date: { gte: start } },
+        include: { category: { select: { name: true } }, wallet: { select: { currency: true } } },
+        orderBy: { date: 'desc' }, take: 5000
+      }),
+      prisma.budget.findMany({ where: { userId: req.userId, startDate: { lte: now }, OR: [{ endDate: null }, { endDate: { gte: now } }] }, include: { category: { select: { name: true } } } }),
+      prisma.savingGoal.findMany({ where: { userId: req.userId, status: 'active' }, select: { id: true, name: true, targetAmount: true, savedAmount: true, deadline: true } }),
+      prisma.wallet.findMany({ where: { userId: req.userId }, select: { balance: true, currency: true } }),
+      prisma.debt.findMany({ where: { userId: req.userId, type: 'payable', status: { in: ['open', 'overdue'] } }, select: { principal: true, paidAmount: true, dueAt: true } })
+    ]);
+    const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
+    const insights = [];
+    for (const budget of budgets) {
+      const spent = vnd.filter((item) => item.type === 'expense' && item.categoryId === budget.categoryId
+        && item.date >= budget.startDate && (!budget.endDate || item.date <= budget.endDate))
+        .reduce((sum, item) => sum + Number(item.amount), 0);
+      const limit = Number(budget.amount);
+      const percent = limit > 0 ? Math.round(spent / limit * 100) : 0;
+      if (percent >= 80) insights.push({
+        id: 'budget:' + budget.categoryId, type: percent >= 100 ? 'critical' : 'warning',
+        title: percent >= 100 ? 'Đã vượt ngân sách ' + budget.category.name : 'Ngân sách ' + budget.category.name + ' sắp hết',
+        detail: 'Đã chi ' + percent + '% (' + Math.round(spent) + '/' + Math.round(limit) + ' VND).',
+        recommendation: percent >= 100 ? 'Tạm dừng các khoản không thiết yếu trong danh mục này.' : 'Giới hạn chi tiêu còn lại và kiểm tra các khoản mua sắm chưa cần thiết.',
+        metric: percent
+      });
+    }
+    const currentMonth = monthStartUtc(now);
+    const priorStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1));
+    const categoryMap = new Map();
+    for (const item of vnd.filter((row) => row.type === 'expense')) {
+      const key = item.categoryId || 'uncategorized';
+      const record = categoryMap.get(key) || { name: item.category?.name || 'Khác', current: 0, previous: 0 };
+      if (item.date >= currentMonth) record.current += Number(item.amount);
+      else record.previous += Number(item.amount);
+      categoryMap.set(key, record);
+    }
+    for (const [id, item] of categoryMap) {
+      const baseline = item.previous / 3;
+      if (baseline >= 50000 && item.current >= 100000 && item.current >= baseline * 1.5) {
+        insights.push({
+          id: 'spike:' + id, type: 'warning', title: 'Chi tiêu ' + item.name + ' tăng mạnh',
+          detail: 'Tháng này: ' + Math.round(item.current) + ' VND; trung bình 3 tháng trước: ' + Math.round(baseline) + ' VND (' + Math.round(item.current / baseline * 100) + '%).',
+          recommendation: 'Kiểm tra các giao dịch gần đây và đặt hạn mức cho phần còn lại của tháng.',
+          metric: Math.round(item.current / baseline * 100)
+        });
+      }
+    }
+    const sorted = [...vnd].filter((item) => item.type === 'expense').sort((a, b) => a.date - b.date);
+    const duplicateIds = new Set();
+    for (let i = 1; i < sorted.length; i += 1) {
+      const a = sorted[i - 1], b = sorted[i];
+      if (a.walletId === b.walletId && Number(a.amount) === Number(b.amount)
+        && Math.abs(b.date.getTime() - a.date.getTime()) <= 5 * 60 * 1000) {
+        duplicateIds.add(a.id + ':' + b.id);
+      }
+    }
+    for (const pair of [...duplicateIds].slice(0, 10)) {
+      insights.push({
+        id: 'duplicate:' + pair, type: 'review', title: 'Có thể có giao dịch trùng',
+        detail: 'Hai khoản chi cùng số tiền trong cùng ví, cách nhau không quá 5 phút.',
+        recommendation: 'Đối chiếu hóa đơn hoặc lịch sử ngân hàng trước khi xóa; AI không tự sửa giao dịch.'
+      });
+    }
+    for (const goal of goals) {
+      const target = Number(goal.targetAmount), saved = Number(goal.savedAmount);
+      const remaining = Math.max(0, target - saved);
+      if (goal.deadline && new Date(goal.deadline) > now && remaining > 0) {
+        const days = Math.max(1, Math.ceil((new Date(goal.deadline) - now) / 86400000));
+        const neededDaily = remaining / days;
+        const recentStart = new Date(now.getTime() - 30 * 86400000);
+        const contributions = await prisma.goalContribution.aggregate({
+          where: { goalId: goal.id, createdAt: { gte: recentStart } }, _sum: { amount: true }
+        });
+        const dailyAverage = Number(contributions._sum.amount || 0) / 30;
+        if (dailyAverage > 0 && dailyAverage < neededDaily * 0.8) insights.push({
+          id: 'goal:' + goal.id, type: 'warning', title: 'Mục tiêu ' + goal.name + ' có nguy cơ chậm tiến độ',
+          detail: 'Cần khoảng ' + Math.round(neededDaily) + ' VND/ngày; tốc độ 30 ngày qua khoảng ' + Math.round(dailyAverage) + ' VND/ngày.',
+          recommendation: 'Điều chỉnh khoản góp định kỳ hoặc cân nhắc thời hạn mục tiêu.'
+        });
+      }
+    }
+    const currentBalanceVnd = wallets.filter((wallet) => wallet.currency === 'VND').reduce((sum, wallet) => sum + Number(wallet.balance), 0);
+    const outstandingDebt = debts.reduce((sum, debt) => sum + Math.max(0, Number(debt.principal) - Number(debt.paidAmount)), 0);
+    res.json({
+      generatedAt: now, currency: 'VND', currentBalanceVnd: Math.round(currentBalanceVnd),
+      outstandingPayableDebt: Math.round(outstandingDebt),
+      insights: insights.sort((a, b) => ({ critical: 0, warning: 1, review: 2 }[a.type] - ({ critical: 0, warning: 1, review: 2 }[b.type]))).slice(0, 20),
+      dataQuality: { transactionCount: vnd.length, truncated: transactions.length === 5000, historyDays: 90 },
+      disclaimer: 'Đây là cảnh báo theo quy tắc dựa trên dữ liệu đã ghi nhận, không phải kết luận chắc chắn. Hãy kiểm tra giao dịch trước khi hành động.'
+    });
+  } catch (error) { next(error); }
+});
+
+router.post('/agent/simulate', async (req, res, next) => {
+  try {
+    const input = z.object({
+      incomeChangePercent: z.number().min(-100).max(300).default(0),
+      expenseChangePercent: z.number().min(-90).max(300).default(0),
+      months: z.number().int().min(1).max(12).default(3)
+    }).strict().parse(req.body || {});
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const historyStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 4, 1));
+    const [transactions, wallets, debts, goals] = await Promise.all([
+      prisma.transaction.findMany({
+        where: { userId: req.userId, date: { gte: historyStart, lt: monthStart } },
+        include: { wallet: { select: { currency: true } } }, take: 5000
+      }),
+      prisma.wallet.findMany({ where: { userId: req.userId }, select: { balance: true, currency: true } }),
+      prisma.debt.findMany({ where: { userId: req.userId, type: 'payable', status: { in: ['open', 'overdue'] } }, select: { principal: true, paidAmount: true } }),
+      prisma.savingGoal.findMany({ where: { userId: req.userId, status: 'active' }, select: { targetAmount: true, savedAmount: true, deadline: true } })
+    ]);
+    const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
+    const months = new Map();
+    for (let offset = 1; offset <= 3; offset += 1) {
+      const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1));
+      months.set(date.toISOString().slice(0, 7), { income: 0, expense: 0 });
+    }
+    for (const item of vnd) {
+      const key = item.date.toISOString().slice(0, 7), month = months.get(key);
+      if (month) month[item.type] += Number(item.amount);
+    }
+    const records = [...months.values()];
+    const baselineIncome = records.reduce((sum, item) => sum + item.income, 0) / 3;
+    const baselineExpense = records.reduce((sum, item) => sum + item.expense, 0) / 3;
+    const income = baselineIncome * (1 + input.incomeChangePercent / 100);
+    const expense = baselineExpense * (1 + input.expenseChangePercent / 100);
+    const openingBalance = wallets.filter((wallet) => wallet.currency === 'VND').reduce((sum, wallet) => sum + Number(wallet.balance), 0);
+    const debt = debts.reduce((sum, item) => sum + Math.max(0, Number(item.principal) - Number(item.paidAmount)), 0);
+    let balance = openingBalance;
+    const projection = [];
+    for (let i = 1; i <= input.months; i += 1) {
+      balance += income - expense;
+      projection.push({ month: i, estimatedIncome: Math.round(income), estimatedExpense: Math.round(expense),
+        netChange: Math.round(income - expense), projectedBalance: Math.round(balance) });
+    }
+    const requiredGoalSavings = goals.filter((goal) => goal.deadline && new Date(goal.deadline) > now)
+      .reduce((sum, goal) => sum + Math.max(0, Number(goal.targetAmount) - Number(goal.savedAmount))
+        / Math.max(1, Math.ceil((new Date(goal.deadline) - now) / 86400000)) * 30, 0);
+    res.json({
+      assumptions: { baselineMonths: 3, baselineIncome: Math.round(baselineIncome), baselineExpense: Math.round(baselineExpense),
+        incomeChangePercent: input.incomeChangePercent, expenseChangePercent: input.expenseChangePercent,
+        openingBalance: Math.round(openingBalance), currency: 'VND' },
+      projection, projectedBalance: Math.round(balance), monthlyNet: Math.round(income - expense),
+      estimatedOutstandingDebt: Math.round(debt), estimatedGoalSavingsPerMonth: Math.round(requiredGoalSavings),
+      risk: balance < 0 ? 'critical' : balance < requiredGoalSavings ? 'warning' : 'stable',
+      dataQuality: { completeMonths: 3, transactionCount: vnd.length, truncated: transactions.length === 5000 },
+      disclaimer: 'Mô phỏng giả định thu nhập và chi tiêu giữ nguyên tỷ lệ thay đổi mỗi tháng. Không phải dự báo chắc chắn; không bao gồm khoản thu/chi chưa ghi nhận, lãi vay hoặc biến động bất thường.'
+    });
+  } catch (error) { next(error); }
+});
+
 router.post('/classify', async (req, res, next) => {
   try {
     const { text } = z.object({ text: z.string().trim().min(1).max(500) }).strict().parse(req.body);
