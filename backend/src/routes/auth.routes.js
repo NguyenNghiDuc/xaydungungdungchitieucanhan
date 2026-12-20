@@ -12,6 +12,7 @@ import { authRequired } from '../middleware/auth.js';
 import { serialize } from '../utils/serialize.js';
 import { DEFAULT_CATEGORIES } from '../utils/defaults.js';
 import { sendOtpEmail } from '../services/email.service.js';
+import { sendPushToUser } from '../services/push.service.js';
 
 const router = Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -72,6 +73,13 @@ async function createSession(user, req, { detectNewDevice = false } = {}) {
         body: `Tài khoản vừa đăng nhập từ một trình duyệt/thiết bị chưa từng dùng. IP: ${req.ip || 'không xác định'}. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.`,
         dedupeKey: `security-new-device:${user.id}:${fingerprint}`
       }], skipDuplicates: true });
+      if (created.count) {
+        sendPushToUser(prisma, {
+          userId: user.id, title: 'Đăng nhập từ thiết bị mới',
+          body: 'Có lượt đăng nhập từ thiết bị chưa từng dùng. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.',
+          data: { kind: 'security' }
+        }).catch((error) => console.error('Security push failed:', error.message));
+      }
     }
   }
   const accessToken = createAccessToken(user, session.id);
