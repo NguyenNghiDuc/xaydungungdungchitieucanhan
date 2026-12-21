@@ -43,6 +43,36 @@ export async function runDueRecurringTransactions(now = new Date()) {
         });
         if (alreadyRun) return false;
 
+        if (current.type === 'expense') {
+          const debited = await tx.wallet.updateMany({
+            where: { id: current.walletId, userId: current.userId, balance: { gte: current.amount } },
+            data: { balance: { decrement: current.amount } }
+          });
+          if (!debited.count) {
+            // Skip missed expense occurrences when the wallet cannot cover them.
+            // Advance beyond "now" so the scheduler does not retry every missed
+            // day on successive minutes or create a negative wallet balance.
+            let nextRunAt = nextOccurrence(scheduledFor, current.frequency);
+            while (nextRunAt <= now) nextRunAt = nextOccurrence(nextRunAt, current.frequency);
+            await tx.recurringTransaction.update({
+              where: { id: current.id },
+              data: { nextRunAt, ...(current.endAt && nextRunAt > current.endAt ? { isActive: false } : {}) }
+            });
+            await createNotification(tx, {
+              userId: current.userId,
+              kind: 'recurring',
+              title: 'Giao dịch định kỳ bị bỏ qua do thiếu số dư',
+              body: `${current.note || current.merchant || 'Giao dịch'} chưa được ghi nhận vì ví không đủ số dư. Lịch tiếp theo: ${nextRunAt.toLocaleString('vi-VN')}.`,
+              dedupeKey: `recurring-insufficient:${current.id}:${scheduledFor.toISOString()}`
+            });
+            return true;
+          }
+        } else {
+          await tx.wallet.update({
+            where: { id: current.walletId },
+            data: { balance: { increment: current.amount } }
+          });
+        }
         const transaction = await tx.transaction.create({
           data: {
             userId: current.userId,
@@ -55,10 +85,6 @@ export async function runDueRecurringTransactions(now = new Date()) {
             date: scheduledFor,
             recurringId: current.id
           }
-        });
-        await tx.wallet.update({
-          where: { id: current.walletId },
-          data: { balance: { increment: current.type === 'income' ? current.amount : current.amount.negated() } }
         });
         await notifyLowWalletBalance(tx, { userId: current.userId, walletId: current.walletId, now });
         const run = await tx.recurringRun.create({
