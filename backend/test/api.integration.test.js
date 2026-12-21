@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
-import { runDueRecurringTransactions, runGoalReminders } from '../src/services/recurring.service.js';
+import { nextOccurrence, runDueRecurringTransactions, runGoalReminders } from '../src/services/recurring.service.js';
 import { runSmartFinanceReminders } from '../src/services/smart-finance-reminder.service.js';
 
 const prisma = new PrismaClient();
@@ -41,6 +41,15 @@ after(async () => {
 });
 
 test('SafeSpend API auth and finance integration against MySQL', async () => {
+  const january31 = new Date('2026-01-31T09:30:00.000Z');
+  assert.equal(nextOccurrence(january31, 'monthly', january31).toISOString(), '2026-02-28T09:30:00.000Z');
+  const february28 = nextOccurrence(january31, 'monthly', january31);
+  assert.equal(nextOccurrence(february28, 'monthly', january31).toISOString(), '2026-03-31T09:30:00.000Z');
+  const leapDay = new Date('2024-02-29T09:30:00.000Z');
+  assert.equal(nextOccurrence(leapDay, 'yearly', leapDay).toISOString(), '2025-02-28T09:30:00.000Z');
+  assert.equal(nextOccurrence(new Date('2025-02-28T09:30:00.000Z'), 'yearly', leapDay).toISOString(), '2026-02-28T09:30:00.000Z');
+  assert.equal(nextOccurrence(new Date('2027-02-28T09:30:00.000Z'), 'yearly', leapDay).toISOString(), '2028-02-29T09:30:00.000Z');
+
   const health = await request('/health');
   assert.equal(health.response.status, 200);
   assert.equal(health.data.database, 'connected');
