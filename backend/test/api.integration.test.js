@@ -178,6 +178,31 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   transactionId = createdTransaction.data.id;
   assert.equal(Number(createdTransaction.data.wallet.balance), 900);
 
+  const incomeToReverse = await request('/transactions', {
+    token: tokenA, method: 'POST',
+    body: { walletId: walletA.id, categoryId: incomeCategory.id, type: 'income', amount: 1000, note: 'Income reversal guard test' }
+  });
+  assert.equal(incomeToReverse.response.status, 201);
+  const expenseAfterIncome = await request('/transactions', {
+    token: tokenA, method: 'POST',
+    body: { walletId: walletA.id, categoryId: expenseCategory.id, type: 'expense', amount: 1000, note: 'Spend income before reversal' }
+  });
+  assert.equal(expenseAfterIncome.response.status, 201);
+  assert.equal(Number(expenseAfterIncome.data.wallet.balance), 900);
+  const unsafeIncomeUpdate = await request(`/transactions/${incomeToReverse.data.id}`, {
+    token: tokenA, method: 'PUT', body: { amount: 50 }
+  });
+  assert.equal(unsafeIncomeUpdate.response.status, 409);
+  const unsafeIncomeDelete = await request(`/transactions/${incomeToReverse.data.id}`, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(unsafeIncomeDelete.response.status, 409);
+  assert.equal(await prisma.transaction.count({ where: { id: incomeToReverse.data.id } }), 1);
+  assert.equal(Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance), 900);
+  assert.equal((await request(`/transactions/${expenseAfterIncome.data.id}`, { token: tokenA, method: 'DELETE' })).response.status, 204);
+  assert.equal((await request(`/transactions/${incomeToReverse.data.id}`, { token: tokenA, method: 'DELETE' })).response.status, 204);
+  assert.equal(Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance), 900);
+
   const currencyChangeWithHistory = await request(`/wallets/${walletA.id}`, {
     token: tokenA,
     method: 'PUT',
