@@ -20,6 +20,11 @@ export default function Admin() {
   const [logPage, setLogPage] = useState(1);
   const [logTotalPages, setLogTotalPages] = useState(1);
   const [logAction, setLogAction] = useState('');
+  const [logActor, setLogActor] = useState('');
+  const [logTargetType, setLogTargetType] = useState('');
+  const [logTargetId, setLogTargetId] = useState('');
+  const [logFrom, setLogFrom] = useState('');
+  const [logTo, setLogTo] = useState('');
   const [model, setModel] = useState('');
   const [modelManagedByEnvironment, setModelManagedByEnvironment] = useState(false);
   const [broadcast, setBroadcast] = useState({ title: '', body: '' });
@@ -38,9 +43,19 @@ export default function Admin() {
     setUsers(response.data.items); setTotalPages(Math.max(1, response.data.totalPages));
   }, [page, search, status, role]);
   const loadLogs = useCallback(async () => {
-    const response = await api.get('/admin/audit-logs', { params: { page: logPage, limit: 15, ...(logAction.trim() ? { action: logAction.trim() } : {}) } });
+    const params = {
+      page: logPage,
+      limit: 15,
+      ...(logAction.trim() ? { action: logAction.trim() } : {}),
+      ...(logActor.trim() ? { actor: logActor.trim() } : {}),
+      ...(logTargetType.trim() ? { targetType: logTargetType.trim() } : {}),
+      ...(logTargetId.trim() ? { targetId: logTargetId.trim() } : {}),
+      ...(logFrom ? { from: new Date(`${logFrom}T00:00:00.000Z`).toISOString() } : {}),
+      ...(logTo ? { to: new Date(new Date(`${logTo}T00:00:00.000Z`).getTime() + 24 * 60 * 60 * 1000 - 1).toISOString() } : {})
+    };
+    const response = await api.get('/admin/audit-logs', { params });
     setLogs(response.data.items); setLogTotalPages(Math.max(1, response.data.totalPages));
-  }, [logPage, logAction]);
+  }, [logPage, logAction, logActor, logTargetType, logTargetId, logFrom, logTo]);
 
   useEffect(() => {
     if (user?.role !== 'admin') return;
@@ -82,6 +97,15 @@ export default function Admin() {
       <section className="card"><h2 className="font-bold">Danh mục mặc định</h2><form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();action(()=>api.post('/admin/default-categories',category),'Đã thêm danh mục mặc định');setCategory({name:'',type:'expense',icon:'category',color:'#10b981'});}}><input className="input" placeholder="Tên danh mục" value={category.name} onChange={e=>setCategory({...category,name:e.target.value})} required/><select className="input" value={category.type} onChange={e=>setCategory({...category,type:e.target.value})}><option value="expense">Chi tiêu</option><option value="income">Thu nhập</option></select><input className="input" placeholder="Tên icon" value={category.icon} onChange={e=>setCategory({...category,icon:e.target.value})}/><input className="input h-11" type="color" value={category.color} onChange={e=>setCategory({...category,color:e.target.value})}/><button className="btn-primary sm:col-span-2">Thêm danh mục</button></form><div className="mt-4 max-h-72 divide-y overflow-y-auto">{categories.map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span>{item.name} · {item.type} {item.isActive?'':'(đã tắt)'}</span><div className="flex gap-2"><button className="btn-secondary" onClick={()=>{const name=window.prompt('Tên danh mục',item.name);if(name?.trim())action(()=>api.put(`/admin/default-categories/${item.id}`,{name:name.trim()}),'Đã đổi tên danh mục');}}>Sửa tên</button><button className="btn-secondary" onClick={()=>action(()=>api.put(`/admin/default-categories/${item.id}`,{isActive:!item.isActive}),item.isActive?'Đã tắt danh mục':'Đã bật danh mục')}>{item.isActive?'Tắt':'Bật'}</button></div></div>)}</div></section>
       <section className="card"><h2 className="font-bold">Cấu hình AI</h2><label className="label mt-4">Tên model Ollama</label><input className="input" value={model} onChange={e=>setModel(e.target.value)} maxLength={100} disabled={modelManagedByEnvironment}/>{modelManagedByEnvironment && <p className="mt-2 text-xs text-slate-500">Model được quản lý bởi biến môi trường OLLAMA_MODEL. Đổi giá trị trong .env rồi chạy lại ollama-model-init và backend để thay model.</p>}<button className="btn-primary mt-3" disabled={modelManagedByEnvironment || !model.trim()} onClick={()=>action(()=>api.put('/admin/settings',{aiModel:model}),'Đã cập nhật model')}>Lưu model</button><form className="mt-8 border-t pt-5" onSubmit={e=>{e.preventDefault();if(window.confirm('Gửi thông báo này đến toàn bộ người dùng đang hoạt động?'))action(()=>api.post('/admin/notifications',broadcast),'Đã gửi thông báo hệ thống');}}><h3 className="font-semibold">Thông báo toàn hệ thống</h3><input className="input mt-3" placeholder="Tiêu đề" value={broadcast.title} onChange={e=>setBroadcast({...broadcast,title:e.target.value})} required maxLength={180}/><textarea className="input mt-3" rows={3} placeholder="Nội dung" value={broadcast.body} onChange={e=>setBroadcast({...broadcast,body:e.target.value})} required maxLength={1000}/><button className="btn-secondary mt-3">Gửi cho người dùng đang hoạt động</button></form></section>
     </div>
-    <section className="card"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">Nhật ký quản trị</h2><input className="input max-w-xs" placeholder="Lọc theo hành động…" value={logAction} onChange={e=>{setLogAction(e.target.value);setLogPage(1);}}/></div><div className="mt-3 max-h-80 divide-y overflow-y-auto">{logs.map(log=><div key={log.id} className="py-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><b>{log.action}</b><span className="text-xs text-slate-500">{date(log.createdAt)}</span></div><p className="mt-1 text-xs text-slate-500">{log.actor?.email||'system'} · {log.targetType||'—'} {log.targetId||''}</p>{log.metadata&&<pre className="mt-1 whitespace-pre-wrap break-words text-xs text-slate-400">{JSON.stringify(log.metadata)}</pre>}</div>)}{!logs.length&&<p className="py-6 text-sm text-slate-400">Chưa có sự kiện quản trị.</p>}</div><div className="mt-3 flex items-center justify-between text-sm"><span className="text-slate-500">Trang {logPage}/{logTotalPages}</span><div className="flex gap-2"><button className="btn-secondary" disabled={logPage<=1} onClick={()=>setLogPage(p=>p-1)}>Trước</button><button className="btn-secondary" disabled={logPage>=logTotalPages} onClick={()=>setLogPage(p=>p+1)}>Sau</button></div></div></section>
+    <section className="card"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">Nhật ký quản trị</h2><button className="btn-secondary" onClick={()=>{setLogAction('');setLogActor('');setLogTargetType('');setLogTargetId('');setLogFrom('');setLogTo('');setLogPage(1);}}>Xóa bộ lọc</button></div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <input className="input" placeholder="Hành động" value={logAction} onChange={e=>{setLogAction(e.target.value);setLogPage(1);}}/>
+        <input className="input" placeholder="Email hoặc tên quản trị viên" value={logActor} onChange={e=>{setLogActor(e.target.value);setLogPage(1);}}/>
+        <input className="input" placeholder="Loại đối tượng" value={logTargetType} onChange={e=>{setLogTargetType(e.target.value);setLogPage(1);}}/>
+        <input className="input" placeholder="ID đối tượng" value={logTargetId} onChange={e=>{setLogTargetId(e.target.value);setLogPage(1);}}/>
+        <label className="text-xs text-slate-500">Từ ngày<input className="input mt-1" type="date" value={logFrom} max={logTo || undefined} onChange={e=>{setLogFrom(e.target.value);setLogPage(1);}}/></label>
+        <label className="text-xs text-slate-500">Đến ngày<input className="input mt-1" type="date" value={logTo} min={logFrom || undefined} onChange={e=>{setLogTo(e.target.value);setLogPage(1);}}/></label>
+      </div>
+      <div className="mt-3 max-h-80 divide-y overflow-y-auto">{logs.map(log=><div key={log.id} className="py-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><b>{log.action}</b><span className="text-xs text-slate-500">{date(log.createdAt)}</span></div><p className="mt-1 text-xs text-slate-500">{log.actor?.email||'system'} · {log.targetType||'—'} {log.targetId||''}</p>{log.metadata&&<pre className="mt-1 whitespace-pre-wrap break-words text-xs text-slate-400">{JSON.stringify(log.metadata)}</pre>}</div>)}{!logs.length&&<p className="py-6 text-sm text-slate-400">Chưa có sự kiện quản trị.</p>}</div><div className="mt-3 flex items-center justify-between text-sm"><span className="text-slate-500">Trang {logPage}/{logTotalPages}</span><div className="flex gap-2"><button className="btn-secondary" disabled={logPage<=1} onClick={()=>setLogPage(p=>p-1)}>Trước</button><button className="btn-secondary" disabled={logPage>=logTotalPages} onClick={()=>setLogPage(p=>p+1)}>Sau</button></div></div></section>
   </div>;
 }
