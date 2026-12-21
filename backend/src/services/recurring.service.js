@@ -38,6 +38,10 @@ export async function runDueRecurringTransactions(now = new Date()) {
         const current = await tx.recurringTransaction.findUnique({ where: { id: due.id } });
         if (!current || !current.isActive || current.nextRunAt > now) return false;
         const scheduledFor = current.nextRunAt;
+        if (current.endAt && scheduledFor > current.endAt) {
+          await tx.recurringTransaction.update({ where: { id: current.id }, data: { isActive: false } });
+          return false;
+        }
         const alreadyRun = await tx.recurringRun.findUnique({
           where: { recurringId_scheduledFor: { recurringId: current.id, scheduledFor } }
         });
