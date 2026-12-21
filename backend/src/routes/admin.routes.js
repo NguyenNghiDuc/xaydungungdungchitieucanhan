@@ -148,13 +148,26 @@ router.get('/audit-logs', async (req, res, next) => {
 router.get('/settings', async (_req, res, next) => {
   try {
     const item = await prisma.systemSetting.findUnique({ where: { key: 'ai.model' } });
-    res.json({ aiModel: item?.value || process.env.OLLAMA_MODEL || 'qwen2.5:3b', aiUrl: process.env.OLLAMA_URL || 'http://localhost:11434' });
+    const environmentModel = process.env.OLLAMA_MODEL?.trim();
+    const storedModel = item?.value?.trim();
+    res.json({
+      aiModel: environmentModel || storedModel || '',
+      aiModelSource: environmentModel ? 'environment' : storedModel ? 'database' : 'unconfigured',
+      aiModelEditable: !environmentModel,
+      aiUrl: process.env.OLLAMA_BASE_URL || process.env.OLLAMA_URL || 'http://localhost:11434'
+    });
   } catch (error) { next(error); }
 });
 
 router.put('/settings', async (req, res, next) => {
   try {
     const { aiModel } = z.object({ aiModel: z.string().trim().min(1).max(100) }).strict().parse(req.body);
+    if (process.env.OLLAMA_MODEL?.trim()) {
+      return res.status(409).json({
+        message: 'Model AI đang được quản lý bởi biến môi trường OLLAMA_MODEL.',
+        code: 'OLLAMA_MODEL_ENV_MANAGED'
+      });
+    }
     const setting = await prisma.systemSetting.upsert({ where: { key: 'ai.model' }, create: { key: 'ai.model', value: aiModel }, update: { value: aiModel } });
     await prisma.auditLog.create({ data: { actorUserId: req.userId, action: 'system.ai-model.update', targetType: 'SystemSetting', targetId: setting.key, metadata: { aiModel } } });
     res.json({ aiModel: setting.value });
