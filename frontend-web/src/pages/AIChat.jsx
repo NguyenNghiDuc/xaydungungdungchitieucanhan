@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, Send, Upload, TrendingUp, Plus, MessageSquare, Trash2, Sparkles, RefreshCw, ShieldCheck, CheckCircle2, CircleX } from 'lucide-react';
+import { Bot, Send, Upload, TrendingUp, Plus, MessageSquare, Trash2, Sparkles, RefreshCw, ShieldCheck, CheckCircle2, CircleX, Search, X, Menu, Copy } from 'lucide-react';
 import { api } from '../services/api';
 
 const money = (value) => new Intl.NumberFormat('vi-VN').format(Number(value || 0)) + ' ₫';
@@ -13,6 +13,9 @@ const suggestions = [
 export default function AIChat() {
   const [messages, setMessages] = useState([{ role: 'assistant', text: 'Xin chào! Tôi là SafeSpend AI. Tôi có thể phân tích thu chi, ngân sách, mục tiêu tiết kiệm và các khoản nợ dựa trên dữ liệu tài khoản của bạn.' }]);
   const [text, setText] = useState('');
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [lastQuestion, setLastQuestion] = useState('');
   const [analysis, setAnalysis] = useState(null);
   const [analysisError, setAnalysisError] = useState('');
   const [aiAvailable, setAiAvailable] = useState(null);
@@ -112,6 +115,8 @@ export default function AIChat() {
     const question = (suggestedText ?? text).trim();
     if (!question || sending) return;
     setText('');
+    setLastQuestion(question);
+    setHistoryOpen(false);
     setMessages((items) => [...items, { role: 'user', text: question }]);
     setSending(true); setPageError('');
     try {
@@ -270,35 +275,74 @@ export default function AIChat() {
     } catch (error) { setOcr(error.response?.data?.message || 'Không thể đọc hóa đơn'); }
   };
 
-  return <div>
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><p className="text-sm text-slate-500">Trí tuệ nhân tạo local · Dữ liệu riêng của tài khoản</p><h1 className="mt-1 text-2xl font-bold">Trợ lý tài chính AI</h1><p className={`mt-2 text-sm ${aiAvailable ? 'text-emerald-600' : 'text-amber-600'}`}>{aiAvailable === null ? 'Đang kiểm tra Ollama…' : aiAvailable ? 'Ollama và model đã sẵn sàng' : 'Ollama hoặc model chưa sẵn sàng'}</p></div>
-      <button onClick={newConversation} className="btn-secondary"><Plus size={17}/>Cuộc trò chuyện mới</button>
-    </div>
-    {pageError && <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-600">{pageError}</p>}
-    <div className="mt-6 grid gap-5 xl:grid-cols-[230px_minmax(0,1fr)_300px]">
-      <aside className="card h-fit">
-        <h2 className="mb-3 flex items-center gap-2 font-bold"><MessageSquare size={17}/>Lịch sử trò chuyện</h2>
-        <div className="max-h-[480px] space-y-1 overflow-y-auto">
-          {conversations.length ? conversations.map((item) => <div key={item.id} className={`group flex items-center gap-1 rounded-xl ${conversationId === item.id ? 'bg-emerald-50' : 'hover:bg-slate-50'}`}>
-            <button onClick={() => openConversation(item.id)} className="min-w-0 flex-1 px-3 py-2 text-left text-sm"><span className="block truncate font-medium">{item.title}</span><span className="text-xs text-slate-400">{item._count?.messages ?? 0} tin nhắn</span></button>
-            <button title="Xóa cuộc trò chuyện" onClick={(event) => removeConversation(event, item.id)} className="mr-2 rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 size={15}/></button>
-          </div>) : <p className="text-xs text-slate-400">Chưa có cuộc trò chuyện đã lưu.</p>}
+  return <div className="min-w-0 space-y-5">
+    <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-emerald-100 bg-gradient-to-br from-[#073f32] via-[#0b5542] to-[#127052] p-5 text-white shadow-lg shadow-emerald-950/10 sm:p-7">
+      <div className="flex items-center gap-4">
+        <div className="grid h-14 w-14 place-items-center rounded-2xl border border-white/15 bg-white/10 shadow-inner"><Bot size={28}/></div>
+        <div><p className="text-[11px] font-bold uppercase tracking-[.2em] text-emerald-100/70">Personal finance intelligence</p><h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">SafeSpend AI</h1><p className="mt-1 text-sm text-emerald-50/75">Trợ lý tài chính riêng, phân tích trên dữ liệu tài khoản của bạn.</p></div>
+      </div>
+      <div className="flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold">
+        <span className={`h-2 w-2 rounded-full ${aiAvailable ? 'bg-emerald-300 shadow-[0_0_10px_rgba(110,231,183,.8)]' : 'bg-amber-300'}`}/>
+        {aiAvailable === null ? 'Đang kiểm tra model…' : aiAvailable ? 'Model AI sẵn sàng' : 'Model chưa khả dụng'}
+      </div>
+    </header>
+    {pageError && <p className="rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700">{pageError}</p>}
+    <div className="grid min-w-0 gap-5 lg:grid-cols-[250px_minmax(0,1fr)]">
+      <aside className={`card h-fit min-w-0 border-slate-200/80 p-3 lg:sticky lg:top-20 ${historyOpen ? 'fixed inset-3 z-[60] block overflow-y-auto shadow-2xl lg:static lg:z-auto' : 'hidden lg:block'}`}>
+        <div className="mb-3 flex items-center justify-between gap-2 px-1">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-slate-800"><MessageSquare size={16} className="text-emerald-700"/>Lịch sử hội thoại</h2>
+          <button type="button" onClick={() => setHistoryOpen(false)} aria-label="Đóng lịch sử" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"><X size={17}/></button>
+        </div>
+        <button onClick={newConversation} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-800"><Plus size={17}/>Cuộc trò chuyện mới</button>
+        <label className="mt-3 flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-slate-400 focus-within:border-emerald-400 focus-within:bg-white">
+          <Search size={15}/><input value={historySearch} onChange={(event) => setHistorySearch(event.target.value)} placeholder="Tìm cuộc trò chuyện…" className="min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400"/>
+        </label>
+        <div className="mt-3 max-h-[58vh] space-y-1 overflow-y-auto pr-1">
+          {conversations.filter((item) => (item.title || '').toLowerCase().includes(historySearch.toLowerCase())).length ? conversations.filter((item) => (item.title || '').toLowerCase().includes(historySearch.toLowerCase())).map((item) => <div key={item.id} className={`group flex min-w-0 items-center gap-1 rounded-xl border transition ${conversationId === item.id ? 'border-emerald-200 bg-emerald-50' : 'border-transparent hover:border-slate-100 hover:bg-slate-50'}`}>
+            <button onClick={() => { openConversation(item.id); setHistoryOpen(false); }} className="min-w-0 flex-1 px-3 py-3 text-left">
+              <span className={`block truncate text-[13px] font-semibold ${conversationId === item.id ? 'text-emerald-900' : 'text-slate-700'}`}>{item.title || 'Cuộc trò chuyện mới'}</span>
+              <span className="mt-1 block text-[11px] text-slate-400">{item._count?.messages ?? 0} tin nhắn</span>
+            </button>
+            <button title="Xóa cuộc trò chuyện" aria-label="Xóa cuộc trò chuyện" onClick={(event) => removeConversation(event, item.id)} className="mr-1 rounded-lg p-2 text-slate-400 opacity-70 transition hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"><Trash2 size={15}/></button>
+          </div>) : <p className="px-2 py-5 text-center text-xs text-slate-400">{historySearch ? 'Không tìm thấy cuộc trò chuyện.' : 'Chưa có hội thoại đã lưu.'}</p>}
         </div>
       </aside>
-
-      <section className="card flex h-[650px] min-w-0 flex-col p-0">
-        <div className="flex items-center gap-3 border-b p-4"><div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-100 text-emerald-700"><Bot/></div><div><p className="font-bold">SafeSpend AI</p><p className="text-xs text-emerald-600">Tư vấn dựa trên dữ liệu tài chính của bạn</p></div></div>
-        <div className="flex-1 overflow-y-auto p-4">
-          {loadingHistory ? <p className="text-center text-sm text-slate-400">Đang tải hội thoại…</p> : messages.map((item, index) => <div key={index} className={`mb-3 flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-6 ${item.role === 'user' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'}`}>{item.text}</div></div>)}
-          {sending && <div className="mb-3 flex"><div className="rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-500"><span className="inline-flex items-center gap-2"><Sparkles size={15}/>AI đang phân tích dữ liệu…</span></div></div>}
+      {historyOpen && <button aria-label="Đóng lịch sử hội thoại" onClick={() => setHistoryOpen(false)} className="fixed inset-0 z-50 bg-slate-950/40 lg:hidden"/>}
+      <section className="card flex h-[min(760px,calc(100vh-150px))] min-h-[570px] min-w-0 flex-col overflow-hidden border-slate-200/80 p-0 shadow-sm">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <button type="button" onClick={() => setHistoryOpen(true)} aria-label="Mở lịch sử hội thoại" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 lg:hidden"><Menu size={18}/></button>
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-800"><Sparkles size={21}/></div>
+            <div className="min-w-0"><p className="truncate text-sm font-bold text-slate-900">SafeSpend AI Assistant</p><p className="truncate text-[11px] text-slate-500">Phân tích tài chính cá nhân · Bảo mật theo tài khoản</p></div>
+          </div>
+          <button type="button" onClick={newConversation} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-200 px-3 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50"><Plus size={15}/><span className="hidden sm:inline">Mới</span></button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto bg-gradient-to-b from-white to-slate-50/70 px-4 py-5 sm:px-7">
+          {loadingHistory ? <p className="py-10 text-center text-sm text-slate-400">Đang tải hội thoại…</p> : messages.length <= 1 ? <div className="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center py-8 text-center">
+            <div className="mb-5 grid h-20 w-20 place-items-center rounded-[26px] bg-gradient-to-br from-emerald-100 to-emerald-200 text-emerald-800 shadow-inner"><Bot size={38}/></div>
+            <p className="text-[11px] font-bold uppercase tracking-[.2em] text-emerald-700">Your personal finance copilot</p>
+            <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900">Xin chào! Hôm nay tôi có thể giúp gì?</h2>
+            <p className="mt-2 max-w-lg text-sm leading-6 text-slate-500">Đặt câu hỏi về thu chi, ngân sách, dòng tiền hoặc mục tiêu. SafeSpend AI sẽ phân tích dữ liệu tài chính hiện có trong tài khoản của bạn.</p>
+            <div className="mt-6 grid w-full gap-2 sm:grid-cols-2">{['Tình hình tài chính của tôi hiện tại?', 'Tôi đang chi tiêu nhiều nhất ở đâu?', 'Tháng này tôi tiết kiệm được bao nhiêu?', 'Hãy đề xuất kế hoạch tiết kiệm phù hợp.'].map((item) => <button key={item} onClick={() => send(null, item)} disabled={sending || !aiAvailable} className="rounded-2xl border border-slate-200 bg-white p-3.5 text-left text-xs font-semibold leading-5 text-slate-700 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50/50 disabled:opacity-50">{item}<span className="mt-1 block text-[10px] font-medium text-emerald-700">Hỏi SafeSpend AI →</span></button>)}</div>
+          </div> : messages.map((item, index) => <div key={index} className={`mb-5 flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            <div className={`max-w-[min(88%,720px)] rounded-2xl px-4 py-3.5 text-sm leading-7 shadow-sm sm:px-5 ${item.role === 'user' ? 'rounded-br-md bg-emerald-700 text-white' : 'rounded-bl-md border border-slate-200 bg-white text-slate-700'}`}>
+              <div className="mb-1.5 flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider opacity-65">{item.role === 'user' ? 'Bạn' : 'SafeSpend AI'}</div>
+              <p className="whitespace-pre-wrap break-words">{item.text}</p>
+              {item.role !== 'user' && <button type="button" onClick={() => navigator.clipboard?.writeText(item.text)} className="mt-2 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-slate-400 transition hover:bg-slate-100 hover:text-emerald-700"><Copy size={12}/>Sao chép</button>}
+            </div>
+          </div>)}
+          {sending && <div className="mb-4 flex justify-start"><div className="flex items-center gap-2 rounded-2xl rounded-bl-md border border-emerald-100 bg-white px-4 py-3 text-xs font-medium text-slate-500 shadow-sm"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500"/><Sparkles size={14} className="text-emerald-700"/>SafeSpend AI đang phân tích dữ liệu…</div></div>}
           <div ref={end}/>
         </div>
-        {messages.length <= 1 && <div className="flex flex-wrap gap-2 border-t px-4 py-3">{suggestions.map((item) => <button key={item} onClick={() => send(null, item)} disabled={sending || !aiAvailable} className="rounded-full border px-3 py-2 text-left text-xs text-slate-600 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-50">{item}</button>)}</div>}
-        <form onSubmit={send} className="flex gap-2 border-t p-4"><input className="input min-w-0" placeholder="Hỏi về chi tiêu, ngân sách, tiết kiệm..." value={text} onChange={(event) => setText(event.target.value)} disabled={sending}/><button disabled={sending || !text.trim()} className="grid h-10 w-12 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white disabled:opacity-50"><Send size={18}/></button></form>
+        {messages.length > 1 && <div className="flex shrink-0 items-center justify-between border-t border-slate-100 bg-white px-4 py-2 text-[10px] text-slate-400 sm:px-5"><span>AI có thể mắc lỗi. Hãy kiểm tra lại thông tin tài chính quan trọng.</span>{lastQuestion && !sending && <button type="button" onClick={() => send(null, lastQuestion)} disabled={!aiAvailable} className="font-semibold text-emerald-700 hover:text-emerald-900">Gửi lại câu hỏi gần nhất</button>}</div>}
+        <form onSubmit={send} className="flex shrink-0 items-end gap-2 border-t border-slate-100 bg-white p-3 sm:p-4">
+          <textarea rows={2} className="min-h-[48px] min-w-0 flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-400 focus:bg-white focus:ring-2 focus:ring-emerald-100 disabled:opacity-60" placeholder="Hỏi SafeSpend AI về tài chính của bạn… (Enter để gửi)" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(null); } }} disabled={sending}/>
+          <button disabled={sending || !text.trim() || !aiAvailable} className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-emerald-700 text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40" aria-label="Gửi tin nhắn"><Send size={18}/></button>
+        </form>
       </section>
-
-      <div className="space-y-5">
+    </div>
+    <div className="grid min-w-0 gap-5 xl:grid-cols-2">
+      <div className="contents">
         <div className="card"><h2 className="flex items-center gap-2 font-bold"><TrendingUp size={18}/>Phân tích & dự báo</h2>{analysis ? <div className="mt-4 space-y-3 text-sm"><div className="rounded-xl bg-emerald-50 p-3"><p className="text-slate-500">Chi tiêu trung bình/tháng</p><p className="mt-1 font-bold text-emerald-700">{money(analysis.averageMonthlyExpense)}</p></div><div className="rounded-xl bg-blue-50 p-3"><p className="text-slate-500">Dự báo tháng tới</p><p className="mt-1 font-bold text-blue-700">{money(analysis.forecastNextMonth)}</p></div>{analysis.budgetWarnings.length > 0 && <p className="rounded-xl bg-red-50 p-3 text-red-600">{analysis.budgetWarnings.length} danh mục đã sử dụng ít nhất 80% ngân sách</p>}</div> : analysisError ? <p className="mt-4 text-sm text-red-600">{analysisError}</p> : <p className="mt-4 text-sm text-slate-400">Đang phân tích...</p>}</div>
         <div className="card">
           <div className="flex items-center justify-between gap-2">
