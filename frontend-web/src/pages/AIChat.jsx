@@ -136,7 +136,7 @@ export default function AIChat() {
     setMessages((items) => [...items, { role: 'user', text: question }]);
     setSending(true); setPageError('');
     try {
-      const { data } = await api.post('/ai/chat', { message: question, ...(conversationId ? { conversationId } : {}) });
+      const { data } = await api.post('/ai/chat', { message: question, ...(conversationId ? { conversationId } : {}) }, { timeout: 210000 });
       setConversationId(data.conversationId);
       setMessages((items) => [...items, { role: 'assistant', text: data.reply }]);
       await loadConversations();
