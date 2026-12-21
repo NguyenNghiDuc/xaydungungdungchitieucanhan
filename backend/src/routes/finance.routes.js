@@ -373,8 +373,17 @@ router.put('/transactions/:id', async (req, res, next) => {
       if (!category) data.categoryId = null;
     }
     await prisma.$transaction(async (tx) => {
-      const current = await tx.transaction.findFirst({ where: { id: old.id, userId: req.userId } });
+      const current = await tx.transaction.findFirst({
+        where: { id: old.id, userId: req.userId },
+        include: { debtPayment: { select: { id: true } } }
+      });
       if (!current) throw Object.assign(new Error('Giao dịch không tồn tại'), { status: 404 });
+      if (current.debtPayment) {
+        throw Object.assign(new Error('Không thể sửa trực tiếp giao dịch thanh toán nợ. Hãy hoàn tác thanh toán từ mục khoản nợ.'), {
+          status: 409,
+          code: 'DEBT_PAYMENT_TRANSACTION_PROTECTED'
+        });
+      }
       await tx.wallet.update({
         where: { id: current.walletId },
         data: { balance: { increment: balanceChange(current.type, Number(current.amount), true) } }
@@ -405,12 +414,24 @@ router.delete('/transactions/:id', async (req, res, next) => {
     const old = await prisma.transaction.findFirst({ where: { id: req.params.id, userId: req.userId } });
     if (!old) return res.status(404).json({ message: 'Giao dịch không tồn tại' });
     await prisma.$transaction(async (tx) => {
-      await tx.wallet.update({
-        where: { id: old.walletId },
-        data: { balance: { increment: balanceChange(old.type, Number(old.amount), true) } }
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-      await tx.transaction.delete({ where: { id: old.id } });
-    });
+      const current = await tx.transaction.findFirst({
+        where: { id: old.id, userId: req.userId },
+        include: { debtPayment: { select: { id: true } } }
+      });
+      if (!current) throw Object.assign(new Error('Giao dịch không tồn tại'), { status: 404 });
+      if (current.debtPayment) {
+        throw Object.assign(new Error('Không thể xóa trực tiếp giao dịch thanh toán nợ. Hãy hoàn tác thanh toán từ mục khoản nợ.'), {
+          status: 409,
+          code: 'DEBT_PAYMENT_TRANSACTION_PROTECTED'
+        });
+      }
+      await tx.wallet.updateMany({
+        where: { id: current.walletId, userId: req.userId },
+        data: { balance: { increment: balanceChange(current.type, Number(current.amount), true) } }
+      });
+      const deleted = await tx.transaction.deleteMany({ where: { id: current.id, userId: req.userId } });
+      if (!deleted.count) throw Object.assign(new Error('Giao dịch không tồn tại'), { status: 404 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     res.status(204).end();
   } catch (error) { next(error); }
 });
