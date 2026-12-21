@@ -64,39 +64,44 @@ router.get('/users/:id', async (req, res, next) => {
 router.patch('/users/:id/status', async (req, res, next) => {
   try {
     const { status } = z.object({ status: z.enum(['active', 'locked']) }).strict().parse(req.body);
-    const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true, status: true, role: true } });
-    if (!target) return res.status(404).json({ message: 'Người dùng không tồn tại' });
-    if (target.id === req.userId && status === 'locked') return res.status(400).json({ message: 'Không thể tự khóa tài khoản quản trị đang sử dụng' });
-    if (target.status === status) return res.json({ id: target.id, status });
-    if (status === 'locked' && target.role === 'admin') {
-      const admins = await prisma.user.count({ where: { role: 'admin', status: 'active' } });
-      if (admins <= 1) return res.status(409).json({ message: 'Không thể khóa quản trị viên hoạt động cuối cùng' });
-    }
-    await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
+      // Serialize all admin mutations before checking the active-admin invariant.
+      const activeAdmins = await tx.$queryRaw`SELECT id FROM User WHERE role = 'admin' AND status = 'active' ORDER BY id FOR UPDATE`;
+      const target = await tx.user.findUnique({ where: { id: req.params.id }, select: { id: true, status: true, role: true } });
+      if (!target) return { error: 'not-found' };
+      if (target.id === req.userId && status === 'locked') return { error: 'self-lock' };
+      if (target.status === status) return { id: target.id, status };
+      if (status === 'locked' && target.role === 'admin' && activeAdmins.length <= 1) return { error: 'last-admin' };
       await tx.user.update({ where: { id: target.id }, data: { status } });
       if (status === 'locked') await tx.authSession.updateMany({ where: { userId: target.id, revokedAt: null }, data: { revokedAt: new Date() } });
       await tx.auditLog.create({ data: { actorUserId: req.userId, action: status === 'locked' ? 'user.lock' : 'user.unlock', targetType: 'User', targetId: target.id, metadata: { previousStatus: target.status, status } } });
-    });
-    res.json({ id: target.id, status });
+      return { id: target.id, status };
+    }, { isolationLevel: 'Serializable' });
+    if (result.error === 'not-found') return res.status(404).json({ message: 'Người dùng không tồn tại' });
+    if (result.error === 'self-lock') return res.status(400).json({ message: 'Không thể tự khóa tài khoản quản trị đang sử dụng' });
+    if (result.error === 'last-admin') return res.status(409).json({ message: 'Không thể khóa quản trị viên hoạt động cuối cùng' });
+    res.json(result);
   } catch (error) { next(error); }
 });
 
 router.patch('/users/:id/role', async (req, res, next) => {
   try {
     const { role } = z.object({ role: z.enum(['user', 'admin']) }).strict().parse(req.body);
-    const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true, role: true, status: true } });
-    if (!target) return res.status(404).json({ message: 'Người dùng không tồn tại' });
-    if (target.role === role) return res.json({ id: target.id, role });
-    if (target.id === req.userId && role === 'user') return res.status(400).json({ message: 'Không thể tự hạ quyền quản trị của chính mình' });
-    if (target.role === 'admin' && target.status === 'active') {
-      const admins = await prisma.user.count({ where: { role: 'admin', status: 'active' } });
-      if (admins <= 1) return res.status(409).json({ message: 'Không thể hạ quyền quản trị viên hoạt động cuối cùng' });
-    }
-    await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
+      const activeAdmins = await tx.$queryRaw`SELECT id FROM User WHERE role = 'admin' AND status = 'active' ORDER BY id FOR UPDATE`;
+      const target = await tx.user.findUnique({ where: { id: req.params.id }, select: { id: true, role: true, status: true } });
+      if (!target) return { error: 'not-found' };
+      if (target.role === role) return { id: target.id, role };
+      if (target.id === req.userId && role === 'user') return { error: 'self-demotion' };
+      if (target.role === 'admin' && target.status === 'active' && activeAdmins.length <= 1) return { error: 'last-admin' };
       await tx.user.update({ where: { id: target.id }, data: { role } });
       await tx.auditLog.create({ data: { actorUserId: req.userId, action: role === 'admin' ? 'user.role.promote' : 'user.role.demote', targetType: 'User', targetId: target.id, metadata: { previousRole: target.role, role } } });
-    });
-    res.json({ id: target.id, role });
+      return { id: target.id, role };
+    }, { isolationLevel: 'Serializable' });
+    if (result.error === 'not-found') return res.status(404).json({ message: 'Người dùng không tồn tại' });
+    if (result.error === 'self-demotion') return res.status(400).json({ message: 'Không thể tự hạ quyền quản trị của chính mình' });
+    if (result.error === 'last-admin') return res.status(409).json({ message: 'Không thể hạ quyền quản trị viên hoạt động cuối cùng' });
+    res.json(result);
   } catch (error) { next(error); }
 });
 
@@ -108,8 +113,11 @@ router.get('/default-categories', async (_req, res, next) => {
 router.post('/default-categories', async (req, res, next) => {
   try {
     const data = z.object({ name: z.string().trim().min(1).max(80), type: z.enum(['income', 'expense']), icon: z.string().trim().max(40).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional() }).strict().parse(req.body);
-    const category = await prisma.defaultCategory.create({ data });
-    await prisma.auditLog.create({ data: { actorUserId: req.userId, action: 'category.default.create', targetType: 'DefaultCategory', targetId: category.id, metadata: { name: category.name, type: category.type } } });
+    const category = await prisma.$transaction(async (tx) => {
+      const created = await tx.defaultCategory.create({ data });
+      await tx.auditLog.create({ data: { actorUserId: req.userId, action: 'category.default.create', targetType: 'DefaultCategory', targetId: created.id, metadata: { name: created.name, type: created.type } } });
+      return created;
+    });
     res.status(201).json(serialize(category));
   } catch (error) { next(error); }
 });
@@ -117,18 +125,26 @@ router.post('/default-categories', async (req, res, next) => {
 router.put('/default-categories/:id', async (req, res, next) => {
   try {
     const data = z.object({ name: z.string().trim().min(1).max(80).optional(), icon: z.string().trim().max(40).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), isActive: z.boolean().optional() }).strict().refine((value) => Object.keys(value).length > 0, 'Cần ít nhất một trường cập nhật').parse(req.body);
-    const result = await prisma.defaultCategory.updateMany({ where: { id: req.params.id }, data });
-    if (!result.count) return res.status(404).json({ message: 'Danh mục mặc định không tồn tại' });
-    await prisma.auditLog.create({ data: { actorUserId: req.userId, action: 'category.default.update', targetType: 'DefaultCategory', targetId: req.params.id, metadata: data } });
-    res.json(serialize(await prisma.defaultCategory.findUnique({ where: { id: req.params.id } })));
+    const category = await prisma.$transaction(async (tx) => {
+      const result = await tx.defaultCategory.updateMany({ where: { id: req.params.id }, data });
+      if (!result.count) return null;
+      await tx.auditLog.create({ data: { actorUserId: req.userId, action: 'category.default.update', targetType: 'DefaultCategory', targetId: req.params.id, metadata: data } });
+      return tx.defaultCategory.findUnique({ where: { id: req.params.id } });
+    });
+    if (!category) return res.status(404).json({ message: 'Danh mục mặc định không tồn tại' });
+    res.json(serialize(category));
   } catch (error) { next(error); }
 });
 
 router.delete('/default-categories/:id', async (req, res, next) => {
   try {
-    const result = await prisma.defaultCategory.updateMany({ where: { id: req.params.id }, data: { isActive: false } });
-    if (!result.count) return res.status(404).json({ message: 'Danh mục mặc định không tồn tại' });
-    await prisma.auditLog.create({ data: { actorUserId: req.userId, action: 'category.default.deactivate', targetType: 'DefaultCategory', targetId: req.params.id } });
+    const found = await prisma.$transaction(async (tx) => {
+      const result = await tx.defaultCategory.updateMany({ where: { id: req.params.id }, data: { isActive: false } });
+      if (!result.count) return false;
+      await tx.auditLog.create({ data: { actorUserId: req.userId, action: 'category.default.deactivate', targetType: 'DefaultCategory', targetId: req.params.id } });
+      return true;
+    });
+    if (!found) return res.status(404).json({ message: 'Danh mục mặc định không tồn tại' });
     res.status(204).end();
   } catch (error) { next(error); }
 });
@@ -168,8 +184,11 @@ router.put('/settings', async (req, res, next) => {
         code: 'OLLAMA_MODEL_ENV_MANAGED'
       });
     }
-    const setting = await prisma.systemSetting.upsert({ where: { key: 'ai.model' }, create: { key: 'ai.model', value: aiModel }, update: { value: aiModel } });
-    await prisma.auditLog.create({ data: { actorUserId: req.userId, action: 'system.ai-model.update', targetType: 'SystemSetting', targetId: setting.key, metadata: { aiModel } } });
+    const setting = await prisma.$transaction(async (tx) => {
+      const saved = await tx.systemSetting.upsert({ where: { key: 'ai.model' }, create: { key: 'ai.model', value: aiModel }, update: { value: aiModel } });
+      await tx.auditLog.create({ data: { actorUserId: req.userId, action: 'system.ai-model.update', targetType: 'SystemSetting', targetId: saved.key, metadata: { aiModel } } });
+      return saved;
+    });
     res.json({ aiModel: setting.value });
   } catch (error) { next(error); }
 });
