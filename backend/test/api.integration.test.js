@@ -358,6 +358,109 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   });
   assert.equal(payment.response.status, 201);
   assert.equal(Number(payment.data.debt.paidAmount), 25);
+
+  // Debt-linked transactions cannot be edited/deleted through generic finance
+  // endpoints. They must be reversed through the debt-payment workflow.
+  const protectedPaymentRecord = await prisma.debtPayment.findFirst({ where: { debtId: debt.data.id } });
+  assert.ok(protectedPaymentRecord?.transactionId);
+  const balanceAfterDebtPayment = Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance);
+  assert.equal(balanceAfterDebtPayment, 975);
+  const directEditDebtTransaction = await request(`/transactions/${protectedPaymentRecord.transactionId}`, {
+    token: tokenA, method: 'PUT', body: { amount: 10 }
+  });
+  assert.equal(directEditDebtTransaction.response.status, 409);
+  const directDeleteDebtTransaction = await request(`/transactions/${protectedPaymentRecord.transactionId}`, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(directDeleteDebtTransaction.response.status, 409);
+  assert.equal(Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance), balanceAfterDebtPayment);
+  assert.equal(Number((await prisma.debt.findUnique({ where: { id: debt.data.id } })).paidAmount), 25);
+  assert.ok(await prisma.debtPayment.findUnique({ where: { id: protectedPaymentRecord.id } }));
+
+  // Another user cannot read, edit, delete, or reverse the owner's payment.
+  const foreignPaymentTransactionRead = await request(`/transactions/${protectedPaymentRecord.transactionId}`, { token: tokenB });
+  assert.equal(foreignPaymentTransactionRead.response.status, 404);
+  const foreignPaymentTransactionEdit = await request(`/transactions/${protectedPaymentRecord.transactionId}`, {
+    token: tokenB, method: 'PUT', body: { amount: 10 }
+  });
+  assert.equal(foreignPaymentTransactionEdit.response.status, 404);
+  const foreignPaymentTransactionDelete = await request(`/transactions/${protectedPaymentRecord.transactionId}`, {
+    token: tokenB, method: 'DELETE'
+  });
+  assert.equal(foreignPaymentTransactionDelete.response.status, 404);
+  const foreignPaymentReverse = await request(`/debts/${debt.data.id}/payments/${protectedPaymentRecord.id}`, {
+    token: tokenB, method: 'DELETE'
+  });
+  assert.equal(foreignPaymentReverse.response.status, 404);
+
+  // Successful reversal reconciles all three records in one DB transaction.
+  const reversedPayment = await request(`/debts/${debt.data.id}/payments/${protectedPaymentRecord.id}`, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(reversedPayment.response.status, 200);
+  assert.equal(Number(reversedPayment.data.debt.paidAmount), 0);
+  assert.equal(Number(reversedPayment.data.wallet.balance), 1000);
+  assert.equal(await prisma.debtPayment.count({ where: { id: protectedPaymentRecord.id } }), 0);
+  assert.equal(await prisma.transaction.count({ where: { id: protectedPaymentRecord.transactionId } }), 0);
+  const reverseTwice = await request(`/debts/${debt.data.id}/payments/${protectedPaymentRecord.id}`, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(reverseTwice.response.status, 404);
+  assert.equal(Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance), 1000);
+
+  // Concurrent duplicate requests must not refund the same payment twice.
+  const concurrentDebt = await request('/debts', {
+    token: tokenA, method: 'POST', body: { type: 'payable', counterparty: 'Concurrent reversal lender', principal: 20 }
+  });
+  const concurrentPayment = await request(`/debts/${concurrentDebt.data.id}/payments`, {
+    token: tokenA, method: 'POST', body: { walletId: walletA.id, amount: 10 }
+  });
+  assert.equal(concurrentPayment.response.status, 201);
+  const concurrentPaymentRecord = await prisma.debtPayment.findFirst({ where: { debtId: concurrentDebt.data.id } });
+  const concurrentResults = await Promise.all([
+    request(`/debts/${concurrentDebt.data.id}/payments/${concurrentPaymentRecord.id}`, { token: tokenA, method: 'DELETE' }),
+    request(`/debts/${concurrentDebt.data.id}/payments/${concurrentPaymentRecord.id}`, { token: tokenA, method: 'DELETE' })
+  ]);
+  assert.equal(concurrentResults.filter((item) => item.response.status === 200).length, 1);
+  assert.equal(concurrentResults.filter((item) => [404, 409].includes(item.response.status)).length, 1);
+  assert.equal(Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance), 1000);
+  assert.equal(Number((await prisma.debt.findUnique({ where: { id: concurrentDebt.data.id } })).paidAmount), 0);
+  assert.equal(await prisma.debtPayment.count({ where: { id: concurrentPaymentRecord.id } }), 0);
+
+  // Force a consistency failure after the wallet update. The wallet credit,
+  // payment deletion and transaction deletion must all roll back.
+  const rollbackDebt = await request('/debts', {
+    token: tokenA, method: 'POST', body: { type: 'payable', counterparty: 'Rollback lender', principal: 50 }
+  });
+  assert.equal(rollbackDebt.response.status, 201);
+  const rollbackPayment = await request(`/debts/${rollbackDebt.data.id}/payments`, {
+    token: tokenA, method: 'POST', body: { walletId: walletA.id, amount: 20 }
+  });
+  assert.equal(rollbackPayment.response.status, 201);
+  const rollbackPaymentRecord = await prisma.debtPayment.findFirst({ where: { debtId: rollbackDebt.data.id } });
+  assert.ok(rollbackPaymentRecord?.transactionId);
+  const balanceBeforeForcedRollback = Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance);
+  // Simulate a stale/corrupt aggregate so the guarded Debt update fails after
+  // the wallet update has executed inside the reversal transaction.
+  await prisma.debt.update({ where: { id: rollbackDebt.data.id }, data: { paidAmount: 0 } });
+  const failedReverse = await request(`/debts/${rollbackDebt.data.id}/payments/${rollbackPaymentRecord.id}`, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(failedReverse.response.status, 409);
+  assert.equal(Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance), balanceBeforeForcedRollback);
+  assert.equal(await prisma.debtPayment.count({ where: { id: rollbackPaymentRecord.id } }), 1);
+  assert.equal(await prisma.transaction.count({ where: { id: rollbackPaymentRecord.transactionId } }), 1);
+  assert.equal(Number((await prisma.debt.findUnique({ where: { id: rollbackDebt.data.id } })).paidAmount), 0);
+  // Restore the intentionally corrupted fixture and clean it up through the
+  // supported reversal endpoint so the remaining integration suite is valid.
+  await prisma.debt.update({ where: { id: rollbackDebt.data.id }, data: { paidAmount: 20 } });
+  const cleanupReverse = await request(`/debts/${rollbackDebt.data.id}/payments/${rollbackPaymentRecord.id}`, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(cleanupReverse.response.status, 200);
+  assert.equal(Number(cleanupReverse.data.debt.paidAmount), 0);
+  assert.equal(Number(cleanupReverse.data.wallet.balance), 1000);
+
   const ownNotifications = await request('/notifications', { token: tokenA });
   const foreignNotifications = await request('/notifications', { token: tokenB });
   assert.ok(ownNotifications.data.some((item) => item.kind === 'debt'));
