@@ -98,6 +98,18 @@ router.put('/wallets/:id', async (req, res, next) => {
     }).strict().parse(req.body);
     const wallet = await findOwnedWallet(req.userId, req.params.id);
     if (!wallet) return res.status(404).json({ message: 'Ví không tồn tại' });
+    if (data.currency && data.currency !== wallet.currency) {
+      const [transactionCount, transferCount, recurringCount] = await Promise.all([
+        prisma.transaction.count({ where: { walletId: wallet.id, userId: req.userId } }),
+        prisma.walletTransfer.count({ where: { userId: req.userId, OR: [{ fromWalletId: wallet.id }, { toWalletId: wallet.id }] } }),
+        prisma.recurringTransaction.count({ where: { walletId: wallet.id, userId: req.userId } })
+      ]);
+      if (transactionCount || transferCount || recurringCount) {
+        return res.status(409).json({
+          message: 'Không thể đổi loại tiền của ví đã có giao dịch, chuyển tiền hoặc lịch định kỳ. Hãy tạo ví mới bằng loại tiền cần dùng.'
+        });
+      }
+    }
     res.json(serialize(await prisma.wallet.update({ where: { id: wallet.id }, data })));
   } catch (error) { next(error); }
 });

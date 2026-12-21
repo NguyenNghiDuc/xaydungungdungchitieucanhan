@@ -177,6 +177,15 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(createdTransaction.response.status, 201);
   transactionId = createdTransaction.data.id;
   assert.equal(Number(createdTransaction.data.wallet.balance), 900);
+
+  const currencyChangeWithHistory = await request(`/wallets/${walletA.id}`, {
+    token: tokenA,
+    method: 'PUT',
+    body: { currency: 'USD' }
+  });
+  assert.equal(currencyChangeWithHistory.response.status, 409);
+  const walletAfterRejectedCurrencyChange = await request('/wallets', { token: tokenA });
+  assert.equal(walletAfterRejectedCurrencyChange.data.find((wallet) => wallet.id === walletA.id).currency, 'VND');
   const transactionRisk = await request('/transactions/risk-check', {
     token: tokenA, method: 'POST',
     body: { walletId: walletA.id, categoryId: expenseCategory.id, type: 'expense', amount: 1000000, merchant: 'Risk test', date: new Date().toISOString() }
