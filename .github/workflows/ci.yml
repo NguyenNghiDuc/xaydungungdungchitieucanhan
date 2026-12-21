@@ -111,3 +111,12 @@ jobs:
       - name: Print API logs on failure
         if: failure()
         run: cat /tmp/safespend-api.log || true
+
+  compose-config:
+    name: Docker Compose configuration validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
