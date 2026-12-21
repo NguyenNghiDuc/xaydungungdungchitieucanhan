@@ -72,3 +72,33 @@ html[data-theme="dark"] [data-radix-popper-content-wrapper] > * { background-col
 html[data-theme="dark"] option { background: #162235; color: #F1F5F9; }
 html[data-theme="dark"] .recharts-cartesian-grid line { stroke: #29384D; }
 html[data-theme="dark"] .recharts-text { fill: #94A3B8; }
+
+
+/* Premium SafeSpend sidebar */
+.safespend-sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  overscroll-behavior: contain;
+}
+.safespend-sidebar-scroll:hover {
+  scrollbar-color: rgba(167, 243, 208, .22) transparent;
+}
+.safespend-sidebar-scroll::-webkit-scrollbar { width: 4px; }
+.safespend-sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+.safespend-sidebar-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+.safespend-sidebar-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(167, 243, 208, .22);
+}
+.safespend-nav-link.is-active::before {
+  position: absolute;
+  left: -1px;
+  top: 13px;
+  bottom: 13px;
+  width: 3px;
+  border-radius: 0 999px 999px 0;
+  background: #34d399;
+  content: "";
+}
