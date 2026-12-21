@@ -19,6 +19,9 @@ async function request(path, { token, method = 'GET', body, headers = {} } = {})
 }
 
 after(async () => {
+  // Broadcast notifications are global, so remove this test's records before
+  // another integration file checks per-user notification isolation.
+  await prisma.notification.deleteMany({ where: { title: 'Admin integration broadcast' } });
   await prisma.defaultCategory.deleteMany({ where: { name: { startsWith: `Admin test ${suffix}` } } });
   await prisma.user.deleteMany({ where: { email: { in: emails } } });
   await prisma.$disconnect();
