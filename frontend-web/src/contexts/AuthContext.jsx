@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api } from '../services/api';
+import { applyTheme, readCachedTheme } from '../utils/theme';
 
 const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
@@ -7,7 +8,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (!localStorage.getItem('safespend_token')) { setLoading(false); return; }
-    api.get('/auth/me').then(({ data }) => setUser(data)).catch(() => {
+    api.get('/auth/me').then(async ({ data }) => { setUser(data); try { const response = await api.get('/settings'); applyTheme(response.data.theme || 'light'); } catch { applyTheme(readCachedTheme()); } }).catch(() => {
       localStorage.removeItem('safespend_token');
       localStorage.removeItem('safespend_refresh_token');
     }).finally(() => setLoading(false));
@@ -19,8 +20,9 @@ export function AuthProvider({ children }) {
     localStorage.setItem('safespend_token', data.accessToken || data.token);
     localStorage.setItem('safespend_refresh_token', data.refreshToken);
     setUser(data.user);
+    // The account-specific preference is loaded from the API after authentication.
   };
-  const login = async (email, password) => {
+  const syncAccountTheme = async () => { try { const { data } = await api.get('/settings'); applyTheme(data.theme || 'light'); } catch { applyTheme(readCachedTheme()); } };\n  const login = async (email, password) => {
     const { data } = await api.post('/auth/login', { email, password });
     if (data.requiresTwoFactor) return data;
     saveSession(data);

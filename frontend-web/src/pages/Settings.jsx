@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import { applyTheme } from '../utils/theme';
 
 const initialSettings = {
   theme: 'light', language: 'vi', currency: 'VND', dateFormat: 'dd/MM/yyyy',
@@ -29,7 +30,7 @@ export default function Settings() {
   useEffect(() => {
     api.get('/settings').then(({ data }) => {
       setSettings({ ...initialSettings, ...data, notificationPreferences: { ...initialSettings.notificationPreferences, ...data.notificationPreferences } });
-      document.documentElement.dataset.theme = data.theme || 'light';
+      applyTheme(data.theme || 'light');
     }).catch((failure) => setError(failure.response?.data?.message || 'Không thể tải cài đặt'));
     loadSessions().catch((failure) => setError(failure.response?.data?.message || 'Không thể tải phiên đăng nhập'));
     loadSecurityActivity().catch(() => setSecurityActivity([]));
@@ -48,9 +49,9 @@ export default function Settings() {
   };
   const changeSettings = (value) => {
     setSettings(value);
-    document.documentElement.dataset.theme = value.theme;
+    applyTheme(value.theme);
   };
-  const saveSettings = () => save(() => api.put('/settings', settings), 'Đã lưu cài đặt');
+  const saveSettings = () => save(async () => { const { data } = await api.put('/settings', settings); setSettings((current) => ({ ...current, ...data })); applyTheme(data.theme || settings.theme); }, 'Đã lưu cài đặt');
   const updateProfile = async (event) => {
     event.preventDefault();
     await save(async () => {
