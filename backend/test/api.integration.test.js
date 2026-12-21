@@ -219,6 +219,7 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(recurringRetry, 0);
   const walletAfterRecurringRetry = await request('/wallets', { token: tokenA });
   assert.equal(Number(walletAfterRecurringRetry.data.find((wallet) => wallet.id === walletA.id).balance), 900);
+  assert.equal((await request(`/recurring/${insufficientRecurring.data.id}`, { token: tokenA, method: 'DELETE' })).response.status, 204);
 
   const currencyChangeWithHistory = await request(`/wallets/${walletA.id}`, {
     token: tokenA,
