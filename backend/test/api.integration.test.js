@@ -288,6 +288,14 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
     body: { type: 'payable', counterparty: 'Cashflow test lender', principal: 200, dueAt: futureDate(8) }
   });
   assert.equal(dueDebt.response.status, 201);
+  const prematureDebtSettlement = await request(`/debts/${dueDebt.data.id}`, {
+    token: tokenA,
+    method: 'PUT',
+    body: { status: 'settled' }
+  });
+  assert.equal(prematureDebtSettlement.response.status, 400);
+  const debtAfterRejectedSettlement = await prisma.debt.findUnique({ where: { id: dueDebt.data.id } });
+  assert.equal(debtAfterRejectedSettlement.status, 'open');
   const cashflow = await request('/cashflow?days=30', { token: tokenA });
   assert.equal(cashflow.response.status, 200);
   assert.equal(cashflow.data.events.length, 2);
