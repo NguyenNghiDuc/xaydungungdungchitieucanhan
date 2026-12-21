@@ -181,8 +181,8 @@ router.post('/chat', async (req, res, next) => {
         ...history,
         { role: 'user', content: message }
       ]);
-    } catch {
-      return res.status(503).json({ message: 'Không thể kết nối Ollama hoặc model chưa được tải', code: 'OLLAMA_UNAVAILABLE' });
+    } catch (error) {
+      return res.status(503).json({ message: error.message || 'Không thể kết nối Ollama.', code: error.code || 'OLLAMA_UNAVAILABLE' });
     }
     await prisma.$transaction([
       prisma.aiMessage.createMany({

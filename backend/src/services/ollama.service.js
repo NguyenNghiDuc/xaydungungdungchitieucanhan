@@ -1,44 +1,70 @@
 import { prisma } from '../config/prisma.js';
 
-export async function ollamaChat(messages, { json = false, timeoutMs = 90_000 } = {}) {
+const DEFAULT_MODEL = 'qwen2.5:3b';
+const BASE_TIMEOUT_MS = 90_000;
+
+function ollamaBaseUrl() {
+  const configured = process.env.OLLAMA_BASE_URL || process.env.OLLAMA_URL || 'http://localhost:11434';
+  return configured.trim().replace(/\\/+$/, '');
+}
+
+async function readModelSetting() {
   const setting = await prisma.systemSetting.findUnique({ where: { key: 'ai.model' } });
-  const response = await fetch(`${process.env.OLLAMA_URL || 'http://localhost:11434'}/api/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: setting?.value || process.env.OLLAMA_MODEL || 'qwen2.5:3b',
-      stream: false,
-      ...(json ? { format: 'json' } : {}),
-      messages
-    }),
-    signal: AbortSignal.timeout(timeoutMs)
-  });
-  if (!response.ok) throw Object.assign(new Error(`Ollama returned ${response.status}`), { status: 503 });
+  return setting?.value?.trim() || process.env.OLLAMA_MODEL?.trim() || DEFAULT_MODEL;
+}
+
+function mapConnectionError(error) {
+  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+    return Object.assign(new Error('Kết nối Ollama quá thời gian chờ.'), { status: 503, code: 'OLLAMA_TIMEOUT' });
+  }
+  if (error instanceof TypeError || error?.cause?.code) {
+    return Object.assign(new Error('Không kết nối được Ollama tại ' + ollamaBaseUrl() + '. Nếu Backend chạy trong Docker, localhost trỏ vào container Backend; hãy cấu hình OLLAMA_BASE_URL tới dịch vụ Ollama mà container truy cập được.'), { status: 503, code: 'OLLAMA_CONNECTION_FAILED' });
+  }
+  return error;
+}
+
+export async function ollamaChat(messages, { json = false, timeoutMs = BASE_TIMEOUT_MS } = {}) {
+  const model = await readModelSetting();
+  let response;
+  try {
+    response = await fetch(ollamaBaseUrl() + '/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, stream: false, ...(json ? { format: 'json' } : {}), messages }),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (error) { throw mapConnectionError(error); }
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => '')).slice(0, 500);
+    const missingModel = response.status === 404 || /model.*(not found|does not exist)/i.test(detail);
+    throw Object.assign(new Error(missingModel ? 'Ollama chưa có model ' + model + '. Hãy chạy: ollama pull ' + model : 'Ollama trả về HTTP ' + response.status + ': ' + (detail || 'không có thông tin lỗi')), {
+      status: 503, code: missingModel ? 'OLLAMA_MODEL_NOT_FOUND' : 'OLLAMA_BAD_RESPONSE'
+    });
+  }
   const payload = await response.json();
   if (typeof payload.message?.content !== 'string' || !payload.message.content.trim()) {
-    throw Object.assign(new Error('Ollama returned an empty response'), { status: 503 });
+    throw Object.assign(new Error('Ollama trả về nội dung rỗng.'), { status: 503, code: 'OLLAMA_EMPTY_RESPONSE' });
   }
   return payload.message.content;
 }
 
 export async function ollamaModelStatus() {
-  const setting = await prisma.systemSetting.findUnique({ where: { key: 'ai.model' } });
-  const model = setting?.value || process.env.OLLAMA_MODEL || 'qwen2.5:3b';
-  let response;
+  const model = await readModelSetting();
+  const baseUrl = ollamaBaseUrl();
   try {
-    response = await fetch(`${process.env.OLLAMA_URL || 'http://localhost:11434'}/api/tags`, {
-      signal: AbortSignal.timeout(3000)
-    });
+    const response = await fetch(baseUrl + '/api/tags', { signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return { available: false, reachable: true, model, baseUrl, code: 'OLLAMA_BAD_RESPONSE', message: 'Ollama trả về HTTP ' + response.status + ' khi kiểm tra model.' };
+    const payload = await response.json();
+    const models = Array.isArray(payload.models) ? payload.models : [];
+    const installedModel = models.some((item) => item.name === model || item.model === model);
+    return {
+      available: installedModel, reachable: true, model, baseUrl,
+      installedModels: models.map((item) => item.name || item.model).filter(Boolean),
+      code: installedModel ? null : 'OLLAMA_MODEL_NOT_FOUND',
+      message: installedModel ? 'Ollama và model đã sẵn sàng.' : 'Ollama đang chạy nhưng chưa cài model ' + model + '. Chạy: ollama pull ' + model
+    };
   } catch (error) {
-    if (error instanceof TypeError || error.name === 'TimeoutError') {
-      return { available: false, model };
-    }
-    throw error;
+    const mapped = mapConnectionError(error);
+    return { available: false, reachable: false, model, baseUrl, code: mapped.code || 'OLLAMA_CONNECTION_FAILED', message: mapped.message };
   }
-  if (!response.ok) return { available: false, model };
-  const payload = await response.json();
-  return {
-    available: Boolean(payload.models?.some((item) => item.name === model || item.name?.startsWith(`${model}:`))),
-    model
-  };
 }
