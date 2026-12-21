@@ -19,11 +19,6 @@ async function findOwnedCategory(userId, categoryId, type) {
   return prisma.category.findFirst({ where: { id: categoryId, userId, ...(type ? { type } : {}) } });
 }
 
-function balanceChange(type, amount, reverse = false) {
-  const signedAmount = type === 'income' ? amount : -amount;
-  return reverse ? -signedAmount : signedAmount;
-}
-
 function getBudgetRange(date, period) {
   const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   if (period === 'weekly') {
