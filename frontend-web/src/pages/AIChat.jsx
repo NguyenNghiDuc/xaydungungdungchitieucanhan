@@ -85,7 +85,9 @@ export default function AIChat() {
     api.get('/ai/agent/fraud-detection').then(({ data }) => { setFraudAnalysis(data); return loadRiskAlerts(); }).catch((error) => setFraudError(error.response?.data?.message || 'Không thể kiểm tra giao dịch đáng ngờ'));
   }, [loadConversations]);
 
-  useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [messages]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
 
   const openConversation = async (id) => {
     setLoadingHistory(true); setPageError('');
