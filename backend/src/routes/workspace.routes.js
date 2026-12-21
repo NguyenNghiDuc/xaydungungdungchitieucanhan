@@ -381,9 +381,18 @@ router.put('/debts/:id', async (req, res, next) => {
       dueAt: z.coerce.date().nullable().optional(),
       status: z.enum(['open', 'settled', 'overdue']).optional()
     }).strict().parse(req.body);
-    const result = await prisma.debt.updateMany({ where: { id: req.params.id, userId: req.userId }, data });
+    const debt = await prisma.debt.findFirst({ where: { id: req.params.id, userId: req.userId } });
+    if (!debt) return res.status(404).json({ message: 'Khoản nợ không tồn tại' });
+    const fullyPaid = Number(debt.paidAmount) >= Number(debt.principal);
+    if (data.status === 'settled' && !fullyPaid) {
+      return res.status(400).json({ message: 'Không thể đánh dấu đã tất toán khi khoản nợ vẫn còn dư.' });
+    }
+    if (data.status && data.status !== 'settled' && fullyPaid) {
+      return res.status(409).json({ message: 'Khoản nợ đã thanh toán đủ; không thể chuyển về trạng thái chưa tất toán.' });
+    }
+    const result = await prisma.debt.updateMany({ where: { id: debt.id, userId: req.userId }, data });
     if (!result.count) return res.status(404).json({ message: 'Khoản nợ không tồn tại' });
-    res.json(serialize(await prisma.debt.findFirst({ where: { id: req.params.id, userId: req.userId } })));
+    res.json(serialize(await prisma.debt.findFirst({ where: { id: debt.id, userId: req.userId } })));
   } catch (error) { next(error); }
 });
 
