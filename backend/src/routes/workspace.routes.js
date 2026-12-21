@@ -195,11 +195,20 @@ router.put('/recurring/:id', async (req, res, next) => {
     const item = await prisma.recurringTransaction.findFirst({ where: { id: req.params.id, userId: req.userId } });
     if (!item) return res.status(404).json({ message: 'Giao dịch định kỳ không tồn tại' });
     const type = data.type || item.type;
+    const nextRunAt = data.nextRunAt || item.nextRunAt;
+    const endAt = data.endAt === undefined ? item.endAt : data.endAt;
     if (data.walletId && !(await ownedWallet(req.userId, data.walletId))) return res.status(404).json({ message: 'Ví không tồn tại' });
     if (data.categoryId && !(await ownedCategory(req.userId, data.categoryId, type))) return res.status(400).json({ message: 'Danh mục không hợp lệ' });
+    if (data.nextRunAt && data.nextRunAt < item.startAt) return res.status(400).json({ message: 'Ngày chạy tiếp theo không thể trước ngày bắt đầu' });
+    if (endAt && endAt < nextRunAt) return res.status(400).json({ message: 'Ngày kết thúc không thể trước lần chạy tiếp theo' });
+    const updateData = { ...data };
+    if (data.type && data.type !== item.type && data.categoryId === undefined && item.categoryId) {
+      const category = await ownedCategory(req.userId, item.categoryId, type);
+      if (!category) updateData.categoryId = null;
+    }
     const updated = await prisma.recurringTransaction.update({
       where: { id: item.id },
-      data,
+      data: updateData,
       include: { wallet: true, category: true }
     });
     res.json(serialize(updated));
