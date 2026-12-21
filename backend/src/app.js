@@ -67,7 +67,7 @@ app.use('/api/push', authRequired, pushRoutes);
 app.use('/api/reports', authRequired, reportsRoutes);
 app.use('/api', authRequired, forecastRoutes);
 app.use('/api', authRequired, financialHealthRoutes);
-app.use('/api/ai', authRequired, rateLimit({ windowMs: 60 * 1000, limit: 20, skip: () => process.env.NODE_ENV === 'test' }), aiRoutes);
+app.use('/api/ai', authRequired, rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false, message: { message: 'Bạn đang gửi quá nhiều yêu cầu AI. Vui lòng đợi một chút rồi thử lại.' }, skip: () => process.env.NODE_ENV === 'test' }), aiRoutes);
 
 app.use((_req, res) => res.status(404).json({ message: 'Không tìm thấy API' }));
 
