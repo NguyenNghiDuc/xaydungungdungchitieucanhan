@@ -42,6 +42,7 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal((await request('/admin/dashboard', { token: userToken })).response.status, 403);
   const dashboard = await request('/admin/dashboard', { token: tokenA });
   assert.equal(dashboard.response.status, 200);
+  assert.ok(dashboard.response.headers.has('ratelimit'), 'Admin API should expose rate-limit headers');
   assert.ok(Array.isArray(dashboard.data.recentUsers));
   assert.ok(Array.isArray(dashboard.data.recentActivity));
   assert.ok(dashboard.data.admins >= 2);
