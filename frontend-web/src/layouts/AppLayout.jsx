@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { LayoutDashboard, WalletCards, ArrowLeftRight, PiggyBank, Bot, LogOut, User, Tags, Goal, HandCoins, Bell, FileChartColumn, Settings as SettingsIcon, Shield, CalendarDays, Users, Repeat, Landmark } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import FloatingAIChat from '../components/FloatingAIChat';
 
 const links = [
   ['/dashboard', LayoutDashboard, 'Tổng quan'],
@@ -70,6 +71,7 @@ export default function AppLayout() {
         <p className="mt-3 hidden text-center text-[10px] text-emerald-200/50 lg:block">SafeSpend · Quản lý tài chính thông minh</p>
       </aside>
       <main className="min-w-0 flex-1 bg-[#f5f8f6] p-4 md:p-7 lg:p-8"><Outlet /></main>
+      <FloatingAIChat />
     </div>
   );
 }
