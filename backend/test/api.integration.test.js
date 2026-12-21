@@ -203,6 +203,19 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
     where: { userId: userAId, dedupeKey: { startsWith: `recurring-insufficient:${insufficientRecurring.data.id}:` } }
   });
   assert.ok(skippedNotice);
+  const changedRecurringType = await request(`/recurring/${insufficientRecurring.data.id}`, {
+    token: tokenA,
+    method: 'PUT',
+    body: { type: 'income' }
+  });
+  assert.equal(changedRecurringType.response.status, 200);
+  assert.equal(changedRecurringType.data.categoryId, null);
+  const invalidRecurringEnd = await request(`/recurring/${insufficientRecurring.data.id}`, {
+    token: tokenA,
+    method: 'PUT',
+    body: { endAt: new Date(Date.now() - 86400000).toISOString() }
+  });
+  assert.equal(invalidRecurringEnd.response.status, 400);
   const recurringRetry = await runDueRecurringTransactions(new Date());
   assert.equal(recurringRetry, 0);
   const walletAfterRecurringRetry = await request('/wallets', { token: tokenA });
