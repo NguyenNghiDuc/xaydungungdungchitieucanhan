@@ -706,6 +706,44 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
     assert.equal(chat.response.status, 200);
   }
 
+  const transferWallet = await request('/wallets', {
+    token: tokenA,
+    method: 'POST',
+    body: { name: 'Transfer destination', type: 'cash', balance: 100 }
+  });
+  assert.equal(transferWallet.response.status, 201);
+  const transfer = await request('/wallets/transfers', {
+    token: tokenA,
+    method: 'POST',
+    body: { fromWalletId: walletA.id, toWalletId: transferWallet.data.id, amount: 100, note: 'Integration transfer' }
+  });
+  assert.equal(transfer.response.status, 201);
+  assert.equal(Number(transfer.data.amount), 100);
+  const transferBalances = await request('/wallets', { token: tokenA });
+  assert.equal(Number(transferBalances.data.find((wallet) => wallet.id === walletA.id).balance), 900);
+  assert.equal(Number(transferBalances.data.find((wallet) => wallet.id === transferWallet.data.id).balance), 200);
+  const transferHistory = await request('/wallets/transfers', { token: tokenA });
+  assert.equal(transferHistory.response.status, 200);
+  assert.ok(transferHistory.data.items.some((item) => item.id === transfer.data.id));
+  const sameWalletTransfer = await request('/wallets/transfers', {
+    token: tokenA, method: 'POST',
+    body: { fromWalletId: walletA.id, toWalletId: walletA.id, amount: 10 }
+  });
+  assert.equal(sameWalletTransfer.response.status, 400);
+  const foreignWalletTransfer = await request('/wallets/transfers', {
+    token: tokenA, method: 'POST',
+    body: { fromWalletId: walletA.id, toWalletId: walletB.id, amount: 10 }
+  });
+  assert.equal(foreignWalletTransfer.response.status, 404);
+  const insufficientTransfer = await request('/wallets/transfers', {
+    token: tokenA, method: 'POST',
+    body: { fromWalletId: walletA.id, toWalletId: transferWallet.data.id, amount: 2000 }
+  });
+  assert.equal(insufficientTransfer.response.status, 409);
+  const balancesAfterRejectedTransfers = await request('/wallets', { token: tokenA });
+  assert.equal(Number(balancesAfterRejectedTransfers.data.find((wallet) => wallet.id === walletA.id).balance), 900);
+  assert.equal(Number(balancesAfterRejectedTransfers.data.find((wallet) => wallet.id === transferWallet.data.id).balance), 200);
+
   const logout = await request('/auth/logout', { token: tokenA, method: 'POST' });
   assert.equal(logout.response.status, 204);
   const revokedAccess = await request('/dashboard', { token: tokenA });
