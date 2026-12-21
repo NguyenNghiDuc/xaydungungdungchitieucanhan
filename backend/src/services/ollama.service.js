@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const errorWith = (message, code, status = 503) => Object.assign(new Error(message), { code, status });
 
 function ollamaBaseUrl() {
-  return (process.env.OLLAMA_BASE_URL || 'http://ollama:11434').trim().replace(/\\/+$/, '');
+  return (process.env.OLLAMA_BASE_URL || 'http://ollama:11434').trim().replace(/\/+$/, '');
 }
 
 function numericEnv(name, fallback) {
