@@ -35,7 +35,7 @@ export default function FloatingAIChat() {
 
   return (
     <div className="fixed bottom-5 right-5 z-[80] flex flex-col items-end gap-3">
-      {open && <section aria-label="Trò chuyện với SafeSpend AI" className="flex h-[min( min(620px,calc(100dvh-110px)),520px)] w-[min(380px,calc(100vw-28px))] flex-col overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-2xl shadow-slate-900/20">
+      {open && <section aria-label="Trò chuyện với SafeSpend AI" className="flex h-[min(520px,calc(100dvh-110px))] w-[min(380px,calc(100vw-28px))] flex-col overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-2xl shadow-slate-900/20">
         <header className="flex items-center justify-between bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-3.5 text-white">
           <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-white/15"><Bot size={22}/></span><div><p className="text-sm font-bold">SafeSpend AI</p><p className="text-[11px] text-emerald-100">Trợ lý tài chính của bạn</p></div></div>
           <div className="flex items-center gap-1"><Link to="/ai" title="Mở trợ lý AI đầy đủ" className="rounded-lg p-2 text-white/85 transition hover:bg-white/15 hover:text-white"><Maximize2 size={17}/></Link><button type="button" onClick={() => setOpen(false)} aria-label="Đóng cửa sổ chat" className="rounded-lg p-2 text-white/85 transition hover:bg-white/15 hover:text-white"><X size={19}/></button></div>
