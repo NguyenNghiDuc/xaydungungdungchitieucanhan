@@ -151,8 +151,26 @@ router.delete('/default-categories/:id', async (req, res, next) => {
 
 router.get('/audit-logs', async (req, res, next) => {
   try {
-    const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), page: z.coerce.number().int().min(1).default(1), action: z.string().trim().max(120).optional() }).parse(req.query);
-    const where = query.action ? { action: { contains: query.action } } : {};
+    const query = z.object({
+      limit: z.coerce.number().int().min(1).max(100).default(50),
+      page: z.coerce.number().int().min(1).default(1),
+      action: z.string().trim().max(120).optional(),
+      actor: z.string().trim().max(120).optional(),
+      targetType: z.string().trim().max(80).optional(),
+      targetId: z.string().trim().max(80).optional(),
+      from: z.coerce.date().optional(),
+      to: z.coerce.date().optional()
+    }).refine((value) => !value.from || !value.to || value.from <= value.to, {
+      message: 'Thời gian bắt đầu phải trước thời gian kết thúc',
+      path: ['from']
+    }).parse(req.query);
+    const where = {
+      ...(query.action ? { action: { contains: query.action } } : {}),
+      ...(query.actor ? { actor: { is: { OR: [{ email: { contains: query.actor } }, { name: { contains: query.actor } }] } } } : {}),
+      ...(query.targetType ? { targetType: { contains: query.targetType } } : {}),
+      ...(query.targetId ? { targetId: { contains: query.targetId } } : {}),
+      ...(query.from || query.to ? { createdAt: { ...(query.from ? { gte: query.from } : {}), ...(query.to ? { lte: query.to } : {}) } } : {})
+    };
     const [items, total] = await Promise.all([
       prisma.auditLog.findMany({ where, include: { actor: { select: { id: true, name: true, email: true } } }, orderBy: { createdAt: 'desc' }, skip: (query.page - 1) * query.limit, take: query.limit }),
       prisma.auditLog.count({ where })

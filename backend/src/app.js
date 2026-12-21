@@ -56,7 +56,14 @@ app.get('/api/health', async (_req, res, next) => {
   }
 });
 app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 }), authRoutes);
-app.use('/api/admin', authRequired, adminRequired, adminRoutes);
+const adminRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { message: 'Quá nhiều thao tác quản trị trong thời gian ngắn. Vui lòng thử lại sau.' }
+});
+app.use('/api/admin', authRequired, adminRequired, adminRateLimit, adminRoutes);
 app.use('/api', authRequired, financeRoutes);
 app.use('/api', authRequired, workspaceRoutes);
 app.use('/api', authRequired, receiptsRoutes);

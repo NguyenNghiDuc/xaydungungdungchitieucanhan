@@ -42,6 +42,7 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal((await request('/admin/dashboard', { token: userToken })).response.status, 403);
   const dashboard = await request('/admin/dashboard', { token: tokenA });
   assert.equal(dashboard.response.status, 200);
+  assert.ok(dashboard.response.headers.has('ratelimit'), 'Admin API should expose rate-limit headers');
   assert.ok(Array.isArray(dashboard.data.recentUsers));
   assert.ok(Array.isArray(dashboard.data.recentActivity));
   assert.ok(dashboard.data.admins >= 2);
@@ -99,6 +100,17 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
     assert.ok(actions.includes(action), `Missing audit event: ${action}`);
   }
   if (settings.data.aiModelEditable) assert.ok(actions.includes('system.ai-model.update'));
+
+  const actorFiltered = await request(`/admin/audit-logs?limit=100&actor=${encodeURIComponent(emails[0])}`, { token: tokenA });
+  assert.equal(actorFiltered.response.status, 200);
+  assert.ok(actorFiltered.data.items.length > 0);
+  assert.ok(actorFiltered.data.items.every((item) => item.actor?.email === emails[0]));
+  const targetFiltered = await request(`/admin/audit-logs?limit=100&targetType=User&targetId=${normalUser}`, { token: tokenA });
+  assert.equal(targetFiltered.response.status, 200);
+  assert.ok(targetFiltered.data.items.length >= 2);
+  assert.ok(targetFiltered.data.items.every((item) => item.targetType === 'User' && item.targetId === normalUser));
+  const invalidRange = await request('/admin/audit-logs?from=2026-12-22T12:00:00.000Z&to=2026-12-21T12:00:00.000Z', { token: tokenA });
+  assert.equal(invalidRange.response.status, 400);
 
   const concurrent = await Promise.all([
     request(`/admin/users/${adminB}/status`, { token: tokenA, method: 'PATCH', body: { status: 'locked' } }),
