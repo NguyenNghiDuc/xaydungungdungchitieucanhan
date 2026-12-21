@@ -29,8 +29,10 @@ const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
 const isAllowedCodespacesOrigin = (origin) => {
   try {
     const url = new URL(origin);
+    const suffix = '-5173.app.github.dev';
     return url.protocol === 'https:'
-      && /^[a-z0-9-]+-5173\\.app\\.github\\.dev$/i.test(url.hostname);
+      && url.hostname.endsWith(suffix)
+      && url.hostname.length > suffix.length;
   } catch {
     return false;
   }

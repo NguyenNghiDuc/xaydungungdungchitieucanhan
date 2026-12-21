@@ -2,12 +2,15 @@ import axios from 'axios';
 
 const getApiBaseUrl = () => {
   const configuredUrl = import.meta.env.VITE_API_URL?.trim();
-  if (configuredUrl) return configuredUrl.replace(/\\/$/, '');
+  if (configuredUrl) return configuredUrl.endsWith('/') ? configuredUrl.slice(0, -1) : configuredUrl;
 
-  // GitHub Codespaces forwards each port on a different hostname.
-  // When the web app is opened on port 5173, call the forwarded API on port 4000.
-  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.app.github.dev')) {
-    return `${window.location.protocol}//${window.location.hostname.replace(/-5173\\.app\\.github\\.dev$/i, '-4000.app.github.dev')}/api`;
+  if (typeof window !== 'undefined') {
+    const hostname = window.location.hostname;
+    const webSuffix = '-5173.app.github.dev';
+    if (hostname.endsWith(webSuffix)) {
+      const apiHostname = hostname.slice(0, -webSuffix.length) + '-4000.app.github.dev';
+      return `${window.location.protocol}//${apiHostname}/api`;
+    }
   }
 
   return 'http://localhost:4000/api';
@@ -34,9 +37,9 @@ api.interceptors.response.use((response) => response, async (error) => {
   try {
     refreshRequest ||= axios.post(`${api.defaults.baseURL}/auth/refresh`, { refreshToken }, { timeout: 15000 });
     const { data } = await refreshRequest;
+    refreshRequest = null;
     localStorage.setItem('safespend_token', data.accessToken);
     localStorage.setItem('safespend_refresh_token', data.refreshToken);
-    refreshRequest = null;
     original.headers.Authorization = `Bearer ${data.accessToken}`;
     return api(original);
   } catch (refreshError) {
