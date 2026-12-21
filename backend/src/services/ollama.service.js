@@ -2,10 +2,10 @@ import { prisma } from '../config/prisma.js';
 
 const DEFAULT_MODEL = 'qwen2.5:0.5b';
 const DEFAULT_REQUEST_TIMEOUT_MS = 180_000;
-const DEFAULT_CONNECT_TIMEOUT_MS = 5_000;
+const DEFAULT_CONNECT_TIMEOUT_MS = 2_500;
 const DEFAULT_STARTUP_GRACE_MS = 1_800_000;
 const RETRIES = 3;
-const RETRY_DELAY_MS = 1_000;
+const RETRY_DELAY_MS = 500;
 const startedAt = Date.now();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -21,6 +21,8 @@ function numericEnv(name, fallback) {
 }
 
 async function readModelSetting() {
+  // Compose/runtime configuration is authoritative so the auto-pulled model and API always match.
+  if (process.env.OLLAMA_MODEL?.trim()) return process.env.OLLAMA_MODEL.trim();
   try {
     const setting = await prisma.systemSetting.findUnique({ where: { key: 'ai.model' } });
     return setting?.value?.trim() || process.env.OLLAMA_MODEL?.trim() || DEFAULT_MODEL;
@@ -76,7 +78,8 @@ export async function ollamaModelStatus() {
     const response = await fetchWithRetry(
       baseUrl + '/api/tags',
       { headers: { Accept: 'application/json' } },
-      numericEnv('OLLAMA_CONNECT_TIMEOUT_MS', DEFAULT_CONNECT_TIMEOUT_MS)
+      numericEnv('OLLAMA_CONNECT_TIMEOUT_MS', DEFAULT_CONNECT_TIMEOUT_MS),
+      2
     );
     if (!response.ok) {
       return {
@@ -152,4 +155,23 @@ export async function ollamaChat(messages, { json = false, timeoutMs = numericEn
     throw errorWith('Ollama trả về nội dung rỗng. Vui lòng thử lại.', 'OLLAMA_EMPTY_RESPONSE');
   }
   return payload.message.content;
+}
+
+let monitorTimer;
+let lastLoggedState;
+export function startOllamaReadinessMonitor() {
+  if (monitorTimer) return;
+  const check = async () => {
+    const status = await ollamaModelStatus();
+    if (status.state !== lastLoggedState) {
+      lastLoggedState = status.state;
+      const log = status.available ? console.info : console.warn;
+      log('[SafeSpend AI] ' + status.state + ': ' + status.message);
+    }
+  };
+  check().catch((error) => console.warn('[SafeSpend AI] Startup check failed:', error.message));
+  monitorTimer = setInterval(() => {
+    check().catch((error) => console.warn('[SafeSpend AI] Readiness check failed:', error.message));
+  }, 30_000);
+  monitorTimer.unref?.();
 }
