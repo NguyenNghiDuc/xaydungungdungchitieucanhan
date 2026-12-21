@@ -2,25 +2,26 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma.js';
 import { createNotification, notifyBudgetThresholds, notifyLowWalletBalance, notifySpendingAnomaly } from './notification.service.js';
 
-export function nextOccurrence(date, frequency) {
+export function nextOccurrence(date, frequency, anchorDate = date) {
   const next = new Date(date);
+  const anchor = new Date(anchorDate);
   if (frequency === 'daily') next.setUTCDate(next.getUTCDate() + 1);
   if (frequency === 'weekly') next.setUTCDate(next.getUTCDate() + 7);
   if (frequency === 'monthly') {
-    const day = next.getUTCDate();
+    const anchorDay = anchor.getUTCDate();
     next.setUTCDate(1);
     next.setUTCMonth(next.getUTCMonth() + 1);
     const finalDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
-    next.setUTCDate(Math.min(day, finalDay));
+    next.setUTCDate(Math.min(anchorDay, finalDay));
   }
   if (frequency === 'yearly') {
-    const month = next.getUTCMonth();
-    const day = next.getUTCDate();
+    const anchorMonth = anchor.getUTCMonth();
+    const anchorDay = anchor.getUTCDate();
     next.setUTCDate(1);
     next.setUTCFullYear(next.getUTCFullYear() + 1);
-    next.setUTCMonth(month);
-    const finalDay = new Date(Date.UTC(next.getUTCFullYear(), month + 1, 0)).getUTCDate();
-    next.setUTCDate(Math.min(day, finalDay));
+    next.setUTCMonth(anchorMonth);
+    const finalDay = new Date(Date.UTC(next.getUTCFullYear(), anchorMonth + 1, 0)).getUTCDate();
+    next.setUTCDate(Math.min(anchorDay, finalDay));
   }
   return next;
 }
@@ -38,11 +39,45 @@ export async function runDueRecurringTransactions(now = new Date()) {
         const current = await tx.recurringTransaction.findUnique({ where: { id: due.id } });
         if (!current || !current.isActive || current.nextRunAt > now) return false;
         const scheduledFor = current.nextRunAt;
+        if (current.endAt && scheduledFor > current.endAt) {
+          await tx.recurringTransaction.update({ where: { id: current.id }, data: { isActive: false } });
+          return false;
+        }
         const alreadyRun = await tx.recurringRun.findUnique({
           where: { recurringId_scheduledFor: { recurringId: current.id, scheduledFor } }
         });
         if (alreadyRun) return false;
 
+        if (current.type === 'expense') {
+          const debited = await tx.wallet.updateMany({
+            where: { id: current.walletId, userId: current.userId, balance: { gte: current.amount } },
+            data: { balance: { decrement: current.amount } }
+          });
+          if (!debited.count) {
+            // Skip missed expense occurrences when the wallet cannot cover them.
+            // Advance beyond "now" so the scheduler does not retry every missed
+            // day on successive minutes or create a negative wallet balance.
+            let nextRunAt = nextOccurrence(scheduledFor, current.frequency, current.startAt);
+            while (nextRunAt <= now) nextRunAt = nextOccurrence(nextRunAt, current.frequency, current.startAt);
+            await tx.recurringTransaction.update({
+              where: { id: current.id },
+              data: { nextRunAt, ...(current.endAt && nextRunAt > current.endAt ? { isActive: false } : {}) }
+            });
+            await createNotification(tx, {
+              userId: current.userId,
+              kind: 'recurring',
+              title: 'Giao dịch định kỳ bị bỏ qua do thiếu số dư',
+              body: `${current.note || current.merchant || 'Giao dịch'} chưa được ghi nhận vì ví không đủ số dư. Lịch tiếp theo: ${nextRunAt.toLocaleString('vi-VN')}.`,
+              dedupeKey: `recurring-insufficient:${current.id}:${scheduledFor.toISOString()}`
+            });
+            return true;
+          }
+        } else {
+          await tx.wallet.update({
+            where: { id: current.walletId },
+            data: { balance: { increment: current.amount } }
+          });
+        }
         const transaction = await tx.transaction.create({
           data: {
             userId: current.userId,
@@ -55,10 +90,6 @@ export async function runDueRecurringTransactions(now = new Date()) {
             date: scheduledFor,
             recurringId: current.id
           }
-        });
-        await tx.wallet.update({
-          where: { id: current.walletId },
-          data: { balance: { increment: current.type === 'income' ? current.amount : current.amount.negated() } }
         });
         await notifyLowWalletBalance(tx, { userId: current.userId, walletId: current.walletId, now });
         const run = await tx.recurringRun.create({

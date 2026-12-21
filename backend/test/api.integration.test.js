@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
-import { runGoalReminders } from '../src/services/recurring.service.js';
+import { nextOccurrence, runDueRecurringTransactions, runGoalReminders } from '../src/services/recurring.service.js';
 import { runSmartFinanceReminders } from '../src/services/smart-finance-reminder.service.js';
 
 const prisma = new PrismaClient();
@@ -41,6 +41,15 @@ after(async () => {
 });
 
 test('SafeSpend API auth and finance integration against MySQL', async () => {
+  const january31 = new Date('2026-01-31T09:30:00.000Z');
+  assert.equal(nextOccurrence(january31, 'monthly', january31).toISOString(), '2026-02-28T09:30:00.000Z');
+  const february28 = nextOccurrence(january31, 'monthly', january31);
+  assert.equal(nextOccurrence(february28, 'monthly', january31).toISOString(), '2026-03-31T09:30:00.000Z');
+  const leapDay = new Date('2024-02-29T09:30:00.000Z');
+  assert.equal(nextOccurrence(leapDay, 'yearly', leapDay).toISOString(), '2025-02-28T09:30:00.000Z');
+  assert.equal(nextOccurrence(new Date('2025-02-28T09:30:00.000Z'), 'yearly', leapDay).toISOString(), '2026-02-28T09:30:00.000Z');
+  assert.equal(nextOccurrence(new Date('2027-02-28T09:30:00.000Z'), 'yearly', leapDay).toISOString(), '2028-02-29T09:30:00.000Z');
+
   const health = await request('/health');
   assert.equal(health.response.status, 200);
   assert.equal(health.data.database, 'connected');
@@ -178,6 +187,49 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   transactionId = createdTransaction.data.id;
   assert.equal(Number(createdTransaction.data.wallet.balance), 900);
 
+  const recurringStart = new Date(Date.now() - 2 * 86400000);
+  const insufficientRecurring = await request('/recurring', {
+    token: tokenA,
+    method: 'POST',
+    body: {
+      walletId: walletA.id,
+      categoryId: expenseCategory.id,
+      type: 'expense',
+      amount: 1000,
+      frequency: 'daily',
+      startAt: recurringStart.toISOString(),
+      note: 'Recurring expense must not overdraw'
+    }
+  });
+  assert.equal(insufficientRecurring.response.status, 201);
+  await runDueRecurringTransactions(new Date());
+  const walletAfterSkippedRecurring = await request('/wallets', { token: tokenA });
+  assert.equal(Number(walletAfterSkippedRecurring.data.find((wallet) => wallet.id === walletA.id).balance), 900);
+  const skippedPlan = await prisma.recurringTransaction.findUnique({ where: { id: insufficientRecurring.data.id } });
+  assert.ok(skippedPlan.nextRunAt > new Date());
+  const skippedNotice = await prisma.notification.findFirst({
+    where: { userId: userAId, dedupeKey: { startsWith: `recurring-insufficient:${insufficientRecurring.data.id}:` } }
+  });
+  assert.ok(skippedNotice);
+  const changedRecurringType = await request(`/recurring/${insufficientRecurring.data.id}`, {
+    token: tokenA,
+    method: 'PUT',
+    body: { type: 'income' }
+  });
+  assert.equal(changedRecurringType.response.status, 200);
+  assert.equal(changedRecurringType.data.categoryId, null);
+  const invalidRecurringEnd = await request(`/recurring/${insufficientRecurring.data.id}`, {
+    token: tokenA,
+    method: 'PUT',
+    body: { endAt: new Date(Date.now() - 86400000).toISOString() }
+  });
+  assert.equal(invalidRecurringEnd.response.status, 400);
+  const recurringRetry = await runDueRecurringTransactions(new Date());
+  assert.equal(recurringRetry, 0);
+  const walletAfterRecurringRetry = await request('/wallets', { token: tokenA });
+  assert.equal(Number(walletAfterRecurringRetry.data.find((wallet) => wallet.id === walletA.id).balance), 900);
+  assert.equal((await request(`/recurring/${insufficientRecurring.data.id}`, { token: tokenA, method: 'DELETE' })).response.status, 204);
+
   const incomeToReverse = await request('/transactions', {
     token: tokenA, method: 'POST',
     body: { walletId: walletA.id, categoryId: incomeCategory.id, type: 'income', amount: 1000, note: 'Income reversal guard test' }
@@ -270,6 +322,14 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
     body: { type: 'payable', counterparty: 'Cashflow test lender', principal: 200, dueAt: futureDate(8) }
   });
   assert.equal(dueDebt.response.status, 201);
+  const prematureDebtSettlement = await request(`/debts/${dueDebt.data.id}`, {
+    token: tokenA,
+    method: 'PUT',
+    body: { status: 'settled' }
+  });
+  assert.equal(prematureDebtSettlement.response.status, 400);
+  const debtAfterRejectedSettlement = await prisma.debt.findUnique({ where: { id: dueDebt.data.id } });
+  assert.equal(debtAfterRejectedSettlement.status, 'open');
   const cashflow = await request('/cashflow?days=30', { token: tokenA });
   assert.equal(cashflow.response.status, 200);
   assert.equal(cashflow.data.events.length, 2);
@@ -670,6 +730,44 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   } else {
     assert.equal(chat.response.status, 200);
   }
+
+  const transferWallet = await request('/wallets', {
+    token: tokenA,
+    method: 'POST',
+    body: { name: 'Transfer destination', type: 'cash', balance: 100 }
+  });
+  assert.equal(transferWallet.response.status, 201);
+  const transfer = await request('/wallets/transfers', {
+    token: tokenA,
+    method: 'POST',
+    body: { fromWalletId: walletA.id, toWalletId: transferWallet.data.id, amount: 100, note: 'Integration transfer' }
+  });
+  assert.equal(transfer.response.status, 201);
+  assert.equal(Number(transfer.data.amount), 100);
+  const transferBalances = await request('/wallets', { token: tokenA });
+  assert.equal(Number(transferBalances.data.find((wallet) => wallet.id === walletA.id).balance), 900);
+  assert.equal(Number(transferBalances.data.find((wallet) => wallet.id === transferWallet.data.id).balance), 200);
+  const transferHistory = await request('/wallets/transfers', { token: tokenA });
+  assert.equal(transferHistory.response.status, 200);
+  assert.ok(transferHistory.data.items.some((item) => item.id === transfer.data.id));
+  const sameWalletTransfer = await request('/wallets/transfers', {
+    token: tokenA, method: 'POST',
+    body: { fromWalletId: walletA.id, toWalletId: walletA.id, amount: 10 }
+  });
+  assert.equal(sameWalletTransfer.response.status, 400);
+  const foreignWalletTransfer = await request('/wallets/transfers', {
+    token: tokenA, method: 'POST',
+    body: { fromWalletId: walletA.id, toWalletId: walletB.id, amount: 10 }
+  });
+  assert.equal(foreignWalletTransfer.response.status, 404);
+  const insufficientTransfer = await request('/wallets/transfers', {
+    token: tokenA, method: 'POST',
+    body: { fromWalletId: walletA.id, toWalletId: transferWallet.data.id, amount: 2000 }
+  });
+  assert.equal(insufficientTransfer.response.status, 409);
+  const balancesAfterRejectedTransfers = await request('/wallets', { token: tokenA });
+  assert.equal(Number(balancesAfterRejectedTransfers.data.find((wallet) => wallet.id === walletA.id).balance), 900);
+  assert.equal(Number(balancesAfterRejectedTransfers.data.find((wallet) => wallet.id === transferWallet.data.id).balance), 200);
 
   const logout = await request('/auth/logout', { token: tokenA, method: 'POST' });
   assert.equal(logout.response.status, 204);

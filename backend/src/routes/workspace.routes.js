@@ -195,11 +195,20 @@ router.put('/recurring/:id', async (req, res, next) => {
     const item = await prisma.recurringTransaction.findFirst({ where: { id: req.params.id, userId: req.userId } });
     if (!item) return res.status(404).json({ message: 'Giao dịch định kỳ không tồn tại' });
     const type = data.type || item.type;
+    const nextRunAt = data.nextRunAt || item.nextRunAt;
+    const endAt = data.endAt === undefined ? item.endAt : data.endAt;
     if (data.walletId && !(await ownedWallet(req.userId, data.walletId))) return res.status(404).json({ message: 'Ví không tồn tại' });
     if (data.categoryId && !(await ownedCategory(req.userId, data.categoryId, type))) return res.status(400).json({ message: 'Danh mục không hợp lệ' });
+    if (data.nextRunAt && data.nextRunAt < item.startAt) return res.status(400).json({ message: 'Ngày chạy tiếp theo không thể trước ngày bắt đầu' });
+    if (endAt && endAt < nextRunAt) return res.status(400).json({ message: 'Ngày kết thúc không thể trước lần chạy tiếp theo' });
+    const updateData = { ...data };
+    if (data.type && data.type !== item.type && data.categoryId === undefined && item.categoryId) {
+      const category = await ownedCategory(req.userId, item.categoryId, type);
+      if (!category) updateData.categoryId = null;
+    }
     const updated = await prisma.recurringTransaction.update({
       where: { id: item.id },
-      data,
+      data: updateData,
       include: { wallet: true, category: true }
     });
     res.json(serialize(updated));
@@ -372,9 +381,18 @@ router.put('/debts/:id', async (req, res, next) => {
       dueAt: z.coerce.date().nullable().optional(),
       status: z.enum(['open', 'settled', 'overdue']).optional()
     }).strict().parse(req.body);
-    const result = await prisma.debt.updateMany({ where: { id: req.params.id, userId: req.userId }, data });
+    const debt = await prisma.debt.findFirst({ where: { id: req.params.id, userId: req.userId } });
+    if (!debt) return res.status(404).json({ message: 'Khoản nợ không tồn tại' });
+    const fullyPaid = Number(debt.paidAmount) >= Number(debt.principal);
+    if (data.status === 'settled' && !fullyPaid) {
+      return res.status(400).json({ message: 'Không thể đánh dấu đã tất toán khi khoản nợ vẫn còn dư.' });
+    }
+    if (data.status && data.status !== 'settled' && fullyPaid) {
+      return res.status(409).json({ message: 'Khoản nợ đã thanh toán đủ; không thể chuyển về trạng thái chưa tất toán.' });
+    }
+    const result = await prisma.debt.updateMany({ where: { id: debt.id, userId: req.userId }, data });
     if (!result.count) return res.status(404).json({ message: 'Khoản nợ không tồn tại' });
-    res.json(serialize(await prisma.debt.findFirst({ where: { id: req.params.id, userId: req.userId } })));
+    res.json(serialize(await prisma.debt.findFirst({ where: { id: debt.id, userId: req.userId } })));
   } catch (error) { next(error); }
 });
 
