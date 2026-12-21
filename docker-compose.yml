@@ -18,6 +18,45 @@ services:
       timeout: 5s
       retries: 20
 
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - safespend_ollama:/root/.ollama
+    expose:
+      - "11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  ollama-model-init:
+    image: curlimages/curl:8.12.1
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        echo "Checking qwen2.5:3b in Ollama..."
+        if curl -fsS http://ollama:11434/api/tags | grep -q 'qwen2.5:3b'; then
+          echo "qwen2.5:3b is already installed; skipping download."
+          exit 0
+        fi
+        echo "Downloading qwen2.5:3b (this may take several minutes)..."
+        curl -fS --retry 3 --retry-delay 5 --max-time 7200 \
+          http://ollama:11434/api/pull \
+          -H 'Content-Type: application/json' \
+          -d '{"name":"qwen2.5:3b","stream":false}'
+        echo "qwen2.5:3b download completed."
+    depends_on:
+      ollama:
+        condition: service_healthy
+
   backend:
     image: node:24-alpine
     working_dir: /app
@@ -31,16 +70,17 @@ services:
       JWT_SECRET: local-development-only-secret-change-before-deploy
       JWT_EXPIRES_IN: 7d
       PORT: 4000
-      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_MODEL: qwen2.5:3b
       CORS_ORIGIN: http://localhost:5173
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     ports:
       - "4000:4000"
     depends_on:
       mysql:
         condition: service_healthy
+      ollama:
+        condition: service_healthy
 
 volumes:
   safespend_mysql:
+  safespend_ollama:

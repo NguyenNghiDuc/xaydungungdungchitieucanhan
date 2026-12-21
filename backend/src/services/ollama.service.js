@@ -4,7 +4,7 @@ const DEFAULT_MODEL = 'qwen2.5:3b';
 const BASE_TIMEOUT_MS = 90_000;
 
 function ollamaBaseUrl() {
-  const configured = process.env.OLLAMA_BASE_URL || process.env.OLLAMA_URL || 'http://localhost:11434';
+  const configured = process.env.OLLAMA_BASE_URL || 'http://ollama:11434';
   return configured.trim().replace(/\\/+$/, '');
 }
 
@@ -37,7 +37,7 @@ export async function ollamaChat(messages, { json = false, timeoutMs = BASE_TIME
   if (!response.ok) {
     const detail = (await response.text().catch(() => '')).slice(0, 500);
     const missingModel = response.status === 404 || /model.*(not found|does not exist)/i.test(detail);
-    throw Object.assign(new Error(missingModel ? 'Ollama chưa có model ' + model + '. Hãy chạy: ollama pull ' + model : 'Ollama trả về HTTP ' + response.status + ': ' + (detail || 'không có thông tin lỗi')), {
+    throw Object.assign(new Error(missingModel ? 'Ollama chưa có model ' + model + '. Hãy chờ dịch vụ tải model hoàn tất hoặc kiểm tra container ollama-model-init : 'Ollama trả về HTTP ' + response.status + ': ' + (detail || 'không có thông tin lỗi')), {
       status: 503, code: missingModel ? 'OLLAMA_MODEL_NOT_FOUND' : 'OLLAMA_BAD_RESPONSE'
     });
   }
@@ -61,7 +61,7 @@ export async function ollamaModelStatus() {
       available: installedModel, reachable: true, model, baseUrl,
       installedModels: models.map((item) => item.name || item.model).filter(Boolean),
       code: installedModel ? null : 'OLLAMA_MODEL_NOT_FOUND',
-      message: installedModel ? 'Ollama và model đã sẵn sàng.' : 'Ollama đang chạy nhưng chưa cài model ' + model + '. Chạy: ollama pull ' + model
+      message: installedModel ? 'Ollama và model đã sẵn sàng.' : 'Ollama đang chạy nhưng chưa cài model ' + model + '. Chờ container ollama-model-init tải model hoàn tất
     };
   } catch (error) {
     const mapped = mapConnectionError(error);
