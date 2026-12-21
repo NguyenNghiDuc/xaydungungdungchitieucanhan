@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
-import { runGoalReminders } from '../src/services/recurring.service.js';
+import { runDueRecurringTransactions, runGoalReminders } from '../src/services/recurring.service.js';
 import { runSmartFinanceReminders } from '../src/services/smart-finance-reminder.service.js';
 
 const prisma = new PrismaClient();
@@ -177,6 +177,36 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(createdTransaction.response.status, 201);
   transactionId = createdTransaction.data.id;
   assert.equal(Number(createdTransaction.data.wallet.balance), 900);
+
+  const recurringStart = new Date(Date.now() - 2 * 86400000);
+  const insufficientRecurring = await request('/recurring', {
+    token: tokenA,
+    method: 'POST',
+    body: {
+      walletId: walletA.id,
+      categoryId: expenseCategory.id,
+      type: 'expense',
+      amount: 1000,
+      frequency: 'daily',
+      startAt: recurringStart.toISOString(),
+      note: 'Recurring expense must not overdraw'
+    }
+  });
+  assert.equal(insufficientRecurring.response.status, 201);
+  const recurringProcessed = await runDueRecurringTransactions(new Date());
+  assert.ok(recurringProcessed >= 1);
+  const walletAfterSkippedRecurring = await request('/wallets', { token: tokenA });
+  assert.equal(Number(walletAfterSkippedRecurring.data.find((wallet) => wallet.id === walletA.id).balance), 900);
+  const skippedPlan = await prisma.recurringTransaction.findUnique({ where: { id: insufficientRecurring.data.id } });
+  assert.ok(skippedPlan.nextRunAt > new Date());
+  const skippedNotice = await prisma.notification.findFirst({
+    where: { userId: userAId, dedupeKey: { startsWith: `recurring-insufficient:${insufficientRecurring.data.id}:` } }
+  });
+  assert.ok(skippedNotice);
+  const recurringRetry = await runDueRecurringTransactions(new Date());
+  assert.equal(recurringRetry, 0);
+  const walletAfterRecurringRetry = await request('/wallets', { token: tokenA });
+  assert.equal(Number(walletAfterRecurringRetry.data.find((wallet) => wallet.id === walletA.id).balance), 900);
 
   const currencyChangeWithHistory = await request(`/wallets/${walletA.id}`, {
     token: tokenA,
