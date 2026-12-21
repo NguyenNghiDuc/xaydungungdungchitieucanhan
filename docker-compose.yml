@@ -48,30 +48,30 @@ services:
         attempt=0
         until curl -fsS http://ollama:11434/api/tags >/dev/null; do
           attempt=$((attempt + 1))
-          if [ "$attempt" -ge 60 ]; then
+          if [ "$$attempt" -ge 60 ]; then
             echo "Ollama did not become reachable in time." >&2
             exit 1
           fi
           sleep 5
         done
-        if curl -fsS http://ollama:11434/api/tags | grep -Fq "\"name\":\"$MODEL\""; then
-          echo "$MODEL is already installed; skipping pull."
+        if curl -fsS http://ollama:11434/api/tags | grep -Fq "\"name\":\"$$MODEL\""; then
+          echo "$$MODEL is already installed; skipping pull."
           exit 0
         fi
-        echo "Pulling $MODEL into the persistent Ollama volume..."
+        echo "Pulling $$MODEL into the persistent Ollama volume..."
         attempt=0
         until curl -fS --max-time 2400 http://ollama:11434/api/pull \
           -H 'Content-Type: application/json' \
-          -d "{\"name\":\"$MODEL\",\"stream\":false}"; do
+          -d "{\"name\":\"$$MODEL\",\"stream\":false}"; do
           attempt=$((attempt + 1))
-          if [ "$attempt" -ge 3 ]; then
+          if [ "$$attempt" -ge 3 ]; then
             echo "Model pull failed after 3 attempts." >&2
             exit 1
           fi
           echo "Pull failed; retrying in 10 seconds..."
           sleep 10
         done
-        echo "$MODEL is ready."
+        echo "$$MODEL is ready."
     environment:
       OLLAMA_MODEL: qwen2.5:0.5b
     depends_on:
