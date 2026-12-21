@@ -26,11 +26,20 @@ const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+const isAllowedCodespacesOrigin = (origin) => {
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'https:'
+      && /^[a-z0-9-]+-5173\\.app\\.github\\.dev$/i.test(url.hostname);
+  } catch {
+    return false;
+  }
+};
 
 app.use(helmet());
 app.use(cors({
   origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    if (!origin || allowedOrigins.includes(origin) || isAllowedCodespacesOrigin(origin)) return callback(null, true);
     return callback(null, false);
   }
 }));

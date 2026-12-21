@@ -38,7 +38,11 @@ export default function AuthPage() {
         setMode('login');
         setForm({ ...form, password: '' });
       }
-    } catch (err) { setError(err.response?.data?.message || 'Không thể kết nối máy chủ'); }
+    } catch (err) {
+      if (err.response) setError(err.response.data?.message || `Máy chủ trả về lỗi HTTP ${err.response.status}`);
+      else if (err.code === 'ECONNABORTED') setError('Máy chủ phản hồi quá lâu. Hãy kiểm tra API đang chạy.');
+      else setError('Không kết nối được API. Hãy kiểm tra máy chủ và địa chỉ API.');
+    }
     finally { setBusy(false); }
   };
   const title = { login: 'Chào mừng trở lại', register: 'Tạo tài khoản', forgot: 'Quên mật khẩu', reset: 'Đặt lại mật khẩu', twoFactor: 'Xác thực hai bước' }[mode];
