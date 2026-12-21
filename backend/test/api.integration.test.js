@@ -193,7 +193,7 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
     }
   });
   assert.equal(insufficientRecurring.response.status, 201);
-  const recurringProcessed = await runDueRecurringTransactions(new Date());
+  await runDueRecurringTransactions(new Date());
   const walletAfterSkippedRecurring = await request('/wallets', { token: tokenA });
   assert.equal(Number(walletAfterSkippedRecurring.data.find((wallet) => wallet.id === walletA.id).balance), 900);
   const skippedPlan = await prisma.recurringTransaction.findUnique({ where: { id: insufficientRecurring.data.id } });
