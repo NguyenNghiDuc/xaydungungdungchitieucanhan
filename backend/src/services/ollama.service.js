@@ -20,7 +20,7 @@ function mapConnectionError(error) {
   if (error instanceof TypeError || error?.cause?.code) {
     return Object.assign(
       new Error('Không kết nối được Ollama tại ' + ollamaBaseUrl() + '. Kiểm tra OLLAMA_BASE_URL và trạng thái dịch vụ Ollama.'),
-      { status: 503, code: 'OLLAMA_CONNECTION_FAILED' }
+      { status: 503, code: 'OLLAMA_UNAVAILABLE' }
     );
   }
   return error;
