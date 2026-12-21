@@ -2,25 +2,26 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma.js';
 import { createNotification, notifyBudgetThresholds, notifyLowWalletBalance, notifySpendingAnomaly } from './notification.service.js';
 
-export function nextOccurrence(date, frequency) {
+export function nextOccurrence(date, frequency, anchorDate = date) {
   const next = new Date(date);
+  const anchor = new Date(anchorDate);
   if (frequency === 'daily') next.setUTCDate(next.getUTCDate() + 1);
   if (frequency === 'weekly') next.setUTCDate(next.getUTCDate() + 7);
   if (frequency === 'monthly') {
-    const day = next.getUTCDate();
+    const anchorDay = anchor.getUTCDate();
     next.setUTCDate(1);
     next.setUTCMonth(next.getUTCMonth() + 1);
     const finalDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
-    next.setUTCDate(Math.min(day, finalDay));
+    next.setUTCDate(Math.min(anchorDay, finalDay));
   }
   if (frequency === 'yearly') {
-    const month = next.getUTCMonth();
-    const day = next.getUTCDate();
+    const anchorMonth = anchor.getUTCMonth();
+    const anchorDay = anchor.getUTCDate();
     next.setUTCDate(1);
     next.setUTCFullYear(next.getUTCFullYear() + 1);
-    next.setUTCMonth(month);
-    const finalDay = new Date(Date.UTC(next.getUTCFullYear(), month + 1, 0)).getUTCDate();
-    next.setUTCDate(Math.min(day, finalDay));
+    next.setUTCMonth(anchorMonth);
+    const finalDay = new Date(Date.UTC(next.getUTCFullYear(), anchorMonth + 1, 0)).getUTCDate();
+    next.setUTCDate(Math.min(anchorDay, finalDay));
   }
   return next;
 }
@@ -56,8 +57,8 @@ export async function runDueRecurringTransactions(now = new Date()) {
             // Skip missed expense occurrences when the wallet cannot cover them.
             // Advance beyond "now" so the scheduler does not retry every missed
             // day on successive minutes or create a negative wallet balance.
-            let nextRunAt = nextOccurrence(scheduledFor, current.frequency);
-            while (nextRunAt <= now) nextRunAt = nextOccurrence(nextRunAt, current.frequency);
+            let nextRunAt = nextOccurrence(scheduledFor, current.frequency, current.startAt);
+            while (nextRunAt <= now) nextRunAt = nextOccurrence(nextRunAt, current.frequency, current.startAt);
             await tx.recurringTransaction.update({
               where: { id: current.id },
               data: { nextRunAt, ...(current.endAt && nextRunAt > current.endAt ? { isActive: false } : {}) }
