@@ -43,7 +43,7 @@ services:
     command:
       - |
         set -eu
-        MODEL="${OLLAMA_MODEL:-qwen2.5:0.5b}"
+        MODEL="$${OLLAMA_MODEL:-qwen2.5:0.5b}"
         echo "Waiting for Ollama API..."
         attempt=0
         until curl -fsS http://ollama:11434/api/tags >/dev/null; do
