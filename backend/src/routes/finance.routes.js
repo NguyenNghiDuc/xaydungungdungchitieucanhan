@@ -384,21 +384,77 @@ router.put('/transactions/:id', async (req, res, next) => {
           code: 'DEBT_PAYMENT_TRANSACTION_PROTECTED'
         });
       }
-      await tx.wallet.update({
-        where: { id: current.walletId },
-        data: { balance: { increment: balanceChange(current.type, Number(current.amount), true) } }
-      });
-      const updated = await tx.transaction.update({ where: { id: current.id }, data });
-      if (updated.type === 'expense') {
-        const debited = await tx.wallet.updateMany({
-          where: { id: updated.walletId, userId: req.userId, balance: { gte: updated.amount } },
-          data: { balance: { decrement: updated.amount } }
-        });
-        if (!debited.count) throw Object.assign(new Error('Số dư ví không đủ'), { status: 409 });
-      } else {
-        await tx.wallet.update({ where: { id: updated.walletId }, data: { balance: { increment: updated.amount } } });
+
+      const nextWalletId = data.walletId || current.walletId;
+      const nextType = data.type || current.type;
+      const nextAmount = data.amount ?? Number(current.amount);
+      const nextCategoryId = data.categoryId === undefined ? current.categoryId : data.categoryId;
+      const nextWallet = await tx.wallet.findFirst({ where: { id: nextWalletId, userId: req.userId } });
+      if (!nextWallet) throw Object.assign(new Error('Ví không tồn tại'), { status: 404 });
+      if (nextCategoryId && !(await tx.category.findFirst({
+        where: { id: nextCategoryId, userId: req.userId, type: nextType }
+      }))) {
+        throw Object.assign(new Error('Danh mục không hợp lệ với tài khoản hoặc loại giao dịch'), { status: 400 });
       }
-      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: updated.walletId });
+      const updateData = { ...data };
+      if (data.categoryId === undefined && data.type && data.type !== current.type && current.categoryId && !nextCategoryId) {
+        updateData.categoryId = null;
+      } else if (data.categoryId === undefined && data.type && data.type !== current.type && current.categoryId) {
+        const compatible = await tx.category.findFirst({
+          where: { id: current.categoryId, userId: req.userId, type: nextType },
+          select: { id: true }
+        });
+        if (!compatible) updateData.categoryId = null;
+      }
+
+      if (nextWalletId === current.walletId) {
+        const oldSigned = current.type === 'income' ? Number(current.amount) : -Number(current.amount);
+        const nextSigned = nextType === 'income' ? nextAmount : -nextAmount;
+        const delta = nextSigned - oldSigned;
+        if (delta < 0) {
+          const debited = await tx.wallet.updateMany({
+            where: { id: current.walletId, userId: req.userId, balance: { gte: Math.abs(delta) } },
+            data: { balance: { decrement: Math.abs(delta) } }
+          });
+          if (!debited.count) throw Object.assign(new Error('Số dư ví không đủ để điều chỉnh giao dịch'), { status: 409 });
+        } else if (delta > 0) {
+          await tx.wallet.updateMany({
+            where: { id: current.walletId, userId: req.userId },
+            data: { balance: { increment: delta } }
+          });
+        }
+      } else {
+        const oldWalletUpdate = current.type === 'income'
+          ? await tx.wallet.updateMany({
+              where: { id: current.walletId, userId: req.userId, balance: { gte: current.amount } },
+              data: { balance: { decrement: current.amount } }
+            })
+          : await tx.wallet.updateMany({
+              where: { id: current.walletId, userId: req.userId },
+              data: { balance: { increment: current.amount } }
+            });
+        if (!oldWalletUpdate.count) {
+          throw Object.assign(new Error('Không thể hoàn tác ảnh hưởng của giao dịch lên ví cũ'), { status: 409 });
+        }
+        const nextWalletUpdate = nextType === 'expense'
+          ? await tx.wallet.updateMany({
+              where: { id: nextWalletId, userId: req.userId, balance: { gte: nextAmount } },
+              data: { balance: { decrement: nextAmount } }
+            })
+          : await tx.wallet.updateMany({
+              where: { id: nextWalletId, userId: req.userId },
+              data: { balance: { increment: nextAmount } }
+            });
+        if (!nextWalletUpdate.count) {
+          throw Object.assign(new Error(nextType === 'expense' ? 'Số dư ví không đủ' : 'Ví nhận không tồn tại'), { status: 409 });
+        }
+      }
+
+      const updated = await tx.transaction.update({ where: { id: current.id }, data: updateData });
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: current.walletId });
+      if (updated.walletId !== current.walletId) {
+        await notifyLowWalletBalance(tx, { userId: req.userId, walletId: updated.walletId });
+      }
       if (updated.categoryId && updated.type === 'expense') {
         await notifyBudgetThresholds(tx, { userId: req.userId, categoryId: updated.categoryId, transactionDate: updated.date });
         await notifySpendingAnomaly(tx, { userId: req.userId, categoryId: updated.categoryId, transactionDate: updated.date });
@@ -425,10 +481,20 @@ router.delete('/transactions/:id', async (req, res, next) => {
           code: 'DEBT_PAYMENT_TRANSACTION_PROTECTED'
         });
       }
-      await tx.wallet.updateMany({
-        where: { id: current.walletId, userId: req.userId },
-        data: { balance: { increment: balanceChange(current.type, Number(current.amount), true) } }
-      });
+      const walletUpdate = current.type === 'income'
+        ? await tx.wallet.updateMany({
+            where: { id: current.walletId, userId: req.userId, balance: { gte: current.amount } },
+            data: { balance: { decrement: current.amount } }
+          })
+        : await tx.wallet.updateMany({
+            where: { id: current.walletId, userId: req.userId },
+            data: { balance: { increment: current.amount } }
+          });
+      if (!walletUpdate.count) {
+        throw Object.assign(new Error(current.type === 'income'
+          ? 'Số dư ví không đủ để hoàn tác khoản thu này. Hãy điều chỉnh số dư hoặc các giao dịch liên quan trước.'
+          : 'Ví không tồn tại hoặc không thuộc tài khoản.'), { status: 409 });
+      }
       const deleted = await tx.transaction.deleteMany({ where: { id: current.id, userId: req.userId } });
       if (!deleted.count) throw Object.assign(new Error('Giao dịch không tồn tại'), { status: 404 });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
