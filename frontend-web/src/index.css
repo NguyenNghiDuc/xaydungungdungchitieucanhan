@@ -47,7 +47,9 @@ html[data-theme="dark"] textarea::placeholder { color: #94A3B8 !important; }
 html[data-theme="dark"] .btn-secondary { background: #1E2D42 !important; color: #E2E8F0 !important; border-color: #29384D !important; }
 html[data-theme="dark"] header:not([class*="bg-gradient"]) { background-color: rgba(15,27,45,.94) !important; border-color: #29384D !important; }
 html[data-theme="dark"] main { color: #F1F5F9; }
-html[data-theme="dark"] aside { background-color: #0F1B2D !important; }
+html[data-theme="dark"] aside:not(.safespend-sidebar) { background-color: #0F1B2D !important; }
+/* Keep the brand green sidebar in both light and dark themes. */
+html[data-theme="dark"] .safespend-sidebar { background-color: #073f32 !important; }
 html[data-theme="dark"] .divide-y > * { border-color: #29384D !important; }
 html[data-theme="dark"] table { color: #E2E8F0; }
 html[data-theme="dark"] th,
