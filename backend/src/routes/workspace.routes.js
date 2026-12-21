@@ -443,6 +443,102 @@ router.post('/debts/:id/payments', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// Revert a debt payment as one atomic operation. Deleting the payment record
+// removes it from the effective payment history; the linked transaction is
+// deleted only after the wallet and debt aggregates have been reconciled.
+router.delete('/debts/:id/payments/:paymentId', async (req, res, next) => {
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const payment = await tx.debtPayment.findFirst({
+        where: {
+          id: req.params.paymentId,
+          debtId: req.params.id,
+          debt: { userId: req.userId }
+        },
+        include: { debt: true, wallet: true, transaction: true }
+      });
+      if (!payment) throw Object.assign(new Error('Khoản thanh toán không tồn tại'), { status: 404 });
+      if (!payment.transactionId || !payment.transaction || !payment.wallet) {
+        throw Object.assign(new Error('Khoản thanh toán thiếu liên kết giao dịch hoặc ví; không thể hoàn tác tự động.'), { status: 409 });
+      }
+      if (payment.transaction.userId !== req.userId || payment.wallet.userId !== req.userId) {
+        throw Object.assign(new Error('Không có quyền hoàn tác khoản thanh toán này'), { status: 404 });
+      }
+      const amount = Number(payment.amount);
+      const debt = payment.debt;
+      const expectedTransactionType = debt.type === 'payable' ? 'expense' : 'income';
+      if (payment.transaction.walletId !== payment.walletId
+        || payment.transaction.type !== expectedTransactionType
+        || Math.abs(Number(payment.transaction.amount) - amount) > 0.000001) {
+        throw Object.assign(new Error('Giao dịch gốc không khớp với khoản thanh toán; cần đối soát thủ công trước khi hoàn tác.'), { status: 409 });
+      }
+      const nextPaidAmount = Number(debt.paidAmount) - amount;
+      if (nextPaidAmount < -0.000001) {
+        throw Object.assign(new Error('Dữ liệu dư nợ không khớp với lịch sử thanh toán; đã hủy hoàn tác để bảo toàn dữ liệu.'), { status: 409 });
+      }
+
+      // Claim the payment first. Concurrent reversals serialize on this row;
+      // only one request can delete the matching payment record.
+      const claimed = await tx.debtPayment.deleteMany({
+        where: {
+          id: payment.id,
+          debtId: debt.id,
+          transactionId: payment.transactionId
+        }
+      });
+      if (claimed.count !== 1) {
+        throw Object.assign(new Error('Khoản thanh toán đã được hoàn tác hoặc không còn tồn tại.'), { status: 409 });
+      }
+
+      // Reverse the original wallet effect, using a conditional update so an
+      // income reversal cannot silently make a wallet negative.
+      const walletUpdate = debt.type === 'payable'
+        ? await tx.wallet.updateMany({
+            where: { id: payment.walletId, userId: req.userId },
+            data: { balance: { increment: amount } }
+          })
+        : await tx.wallet.updateMany({
+            where: { id: payment.walletId, userId: req.userId, balance: { gte: amount } },
+            data: { balance: { decrement: amount } }
+          });
+      if (walletUpdate.count !== 1) {
+        throw Object.assign(new Error(debt.type === 'receivable'
+          ? 'Số dư ví không đủ để hoàn tác khoản tiền đã thu.'
+          : 'Ví không tồn tại hoặc không thuộc tài khoản.'), { status: 409 });
+      }
+
+      const debtUpdate = await tx.debt.updateMany({
+        where: { id: debt.id, userId: req.userId, paidAmount: { gte: payment.amount } },
+        data: {
+          paidAmount: { decrement: payment.amount },
+          status: nextPaidAmount >= Number(debt.principal) ? 'settled'
+            : debt.dueAt && debt.dueAt < new Date() ? 'overdue' : 'open'
+        }
+      });
+      if (debtUpdate.count !== 1) {
+        throw Object.assign(new Error('Dư nợ đã thay đổi hoặc không đủ để hoàn tác khoản thanh toán.'), { status: 409 });
+      }
+
+      const transactionDelete = await tx.transaction.deleteMany({
+        where: { id: payment.transactionId, userId: req.userId }
+      });
+      if (transactionDelete.count !== 1) {
+        throw Object.assign(new Error('Không tìm thấy giao dịch gốc; toàn bộ thao tác hoàn tác đã được hủy.'), { status: 409 });
+      }
+
+      const updatedDebt = await tx.debt.findFirst({ where: { id: debt.id, userId: req.userId } });
+      const updatedWallet = await tx.wallet.findFirst({ where: { id: payment.walletId, userId: req.userId } });
+      return { reversedPaymentId: payment.id, debt: updatedDebt, wallet: updatedWallet };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    res.json(serialize(result));
+  } catch (error) {
+    if (error.code === 'P2034') {
+      return res.status(409).json({ message: 'Dữ liệu vừa được thay đổi bởi thao tác khác. Vui lòng tải lại và thử lại.' });
+    }
+    next(error);
+  }
+});
+
 router.get('/notifications', async (req, res, next) => {
   try {
     const notifications = await prisma.notification.findMany({
