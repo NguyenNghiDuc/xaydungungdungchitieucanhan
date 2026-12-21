@@ -100,6 +100,17 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   }
   if (settings.data.aiModelEditable) assert.ok(actions.includes('system.ai-model.update'));
 
+  const actorFiltered = await request(`/admin/audit-logs?limit=100&actor=${encodeURIComponent(emails[0])}`, { token: tokenA });
+  assert.equal(actorFiltered.response.status, 200);
+  assert.ok(actorFiltered.data.items.length > 0);
+  assert.ok(actorFiltered.data.items.every((item) => item.actor?.email === emails[0]));
+  const targetFiltered = await request(`/admin/audit-logs?limit=100&targetType=User&targetId=${normalUser}`, { token: tokenA });
+  assert.equal(targetFiltered.response.status, 200);
+  assert.ok(targetFiltered.data.items.length >= 2);
+  assert.ok(targetFiltered.data.items.every((item) => item.targetType === 'User' && item.targetId === normalUser));
+  const invalidRange = await request('/admin/audit-logs?from=2026-12-22T12:00:00.000Z&to=2026-12-21T12:00:00.000Z', { token: tokenA });
+  assert.equal(invalidRange.response.status, 400);
+
   const concurrent = await Promise.all([
     request(`/admin/users/${adminB}/status`, { token: tokenA, method: 'PATCH', body: { status: 'locked' } }),
     request(`/admin/users/${adminA}/status`, { token: tokenB, method: 'PATCH', body: { status: 'locked' } })
