@@ -267,6 +267,12 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(futureReport.data.transactions, 0);
   assert.equal(futureReport.data.income.amount, 0);
   assert.equal(futureReport.data.expense.amount, 0);
+  const endOfDayWallet = await prisma.wallet.create({ data: { userId: adminA, name: 'Admin date filter test wallet', type: 'cash', balance: 0, currency: 'VND' } });
+  await prisma.transaction.create({ data: { userId: adminA, walletId: endOfDayWallet.id, type: 'expense', amount: 77, date: new Date('2025-05-20T18:30:00.000Z'), note: 'End-of-day date filter regression' } });
+  const inclusiveEndDate = await request('/admin/reports?from=2025-05-20&to=2025-05-20', { token: tokenA });
+  assert.equal(inclusiveEndDate.response.status, 200);
+  assert.ok(inclusiveEndDate.data.transactions >= 1, 'Date-only end filter should include transactions later on the selected day');
+  assert.ok(inclusiveEndDate.data.expense.amount >= 77, 'Date-only end filter should include end-of-day expense amounts');
   const dashboardSeries = await request('/admin/dashboard/timeseries?days=7', { token: tokenA });
   assert.equal(dashboardSeries.response.status, 200);
   assert.equal(dashboardSeries.data.items.length, 7);
