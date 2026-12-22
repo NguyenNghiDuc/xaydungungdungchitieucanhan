@@ -111,6 +111,15 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   const dashboardSeries = await request('/admin/dashboard/timeseries?days=7', { token: tokenA });
   assert.equal(dashboardSeries.response.status, 200);
   assert.equal(dashboardSeries.data.items.length, 7);
+  const monitoring = await request('/admin/monitoring', { token: tokenA });
+  assert.equal(monitoring.response.status, 200);
+  assert.equal(monitoring.data.services.api.status, 'healthy');
+  assert.ok(['healthy', 'unavailable'].includes(monitoring.data.services.database.status));
+  assert.ok(['healthy', 'degraded', 'unavailable'].includes(monitoring.data.services.ollama.status));
+  assert.equal(typeof monitoring.data.runtime.uptimeSeconds, 'number');
+  assert.equal(typeof monitoring.data.runtime.memory.processRssBytes, 'number');
+  assert.equal(typeof monitoring.data.runtime.api.requests, 'number');
+  assert.equal(typeof monitoring.data.runtime.api.errorRatePercent, 'number');
   const csvResponse = await fetch(api + '/admin/reports/export.csv', { headers: { Authorization: 'Bearer ' + tokenA } });
   assert.equal(csvResponse.status, 200);
   assert.ok((csvResponse.headers.get('content-type') || '').includes('text/csv'));
