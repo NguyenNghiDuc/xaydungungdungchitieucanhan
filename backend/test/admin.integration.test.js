@@ -65,6 +65,16 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   const unlocked = await request(`/admin/users/${normalUser}/status`, { token: tokenA, method: 'PATCH', body: { status: 'active' } });
   assert.equal(unlocked.response.status, 200);
 
+  const relogin = await request('/auth/login', { method: 'POST', body: { email: emails[2], password } });
+  assert.equal(relogin.response.status, 200);
+  const sessionsBeforeRevoke = await request('/admin/sessions?search=' + encodeURIComponent(emails[2]), { token: tokenA });
+  const activeSession = sessionsBeforeRevoke.data.items.find((item) => !item.revokedAt && new Date(item.expiresAt) > new Date());
+  assert.ok(activeSession, 'Expected a live session to revoke');
+  const revokedSession = await request('/admin/sessions/' + activeSession.id + '/revoke', { token: tokenA, method: 'POST' });
+  assert.equal(revokedSession.response.status, 200);
+  assert.equal(revokedSession.data.revoked, true);
+  assert.ok(await prisma.authSession.findFirst({ where: { id: activeSession.id, revokedAt: { not: null } } }));
+
   assert.equal((await request(`/admin/users/${normalUser}/role`, { token: tokenA, method: 'PATCH', body: { role: 'admin' } })).response.status, 200);
   assert.equal((await request(`/admin/users/${normalUser}/role`, { token: tokenA, method: 'PATCH', body: { role: 'user' } })).response.status, 200);
 
