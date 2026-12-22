@@ -3,6 +3,7 @@ import { ArrowDownLeft, ArrowUpRight, WalletCards, Plus, TrendingUp, AlertTriang
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis } from 'recharts';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import '../styles/Dashboard.css';
 
 const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
 export default function Dashboard() {
