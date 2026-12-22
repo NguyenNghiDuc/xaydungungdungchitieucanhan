@@ -28,7 +28,7 @@ function databaseConnection() {
 async function createBackupFile(actorUserId, action = 'system.backup.create') {
   const connection = databaseConnection();
   const timestamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-  const name = \`safespend-\${timestamp}-\${crypto.randomUUID().slice(0, 8)}.sql\`;
+  const name = `safespend-${timestamp}-${crypto.randomUUID().slice(0, 8)}.sql`;
   const destination = path.join(backupDirectory, name);
   let child;
   try {
@@ -48,7 +48,7 @@ async function createBackupFile(actorUserId, action = 'system.backup.create') {
       child.once('close', resolve);
     });
     await streamPromise;
-    if (exitCode !== 0) throw new Error(stderr || \`mysqldump exited with code \${exitCode}\`);
+    if (exitCode !== 0) throw new Error(stderr || `mysqldump exited with code ${exitCode}`);
     const info = await stat(destination);
     if (!info.size) throw new Error('mysqldump tạo file rỗng');
     await prisma.auditLog.create({ data: { actorUserId, action, targetType: 'DatabaseBackup', targetId: name, metadata: { sizeBytes: info.size } } });
@@ -104,8 +104,8 @@ router.post('/backups/:name/restore', async (req, res, next) => {
     return res.status(400).json({ message: 'Tên bản sao lưu không hợp lệ.' });
   }
   const parsed = z.object({ confirmation: z.string().min(1).max(220) }).safeParse(req.body);
-  if (!parsed.success || parsed.data.confirmation !== \`RESTORE \${name}\`) {
-    return res.status(400).json({ message: \`Để xác nhận, hãy nhập chính xác: RESTORE \${name}\` });
+  if (!parsed.success || parsed.data.confirmation !== `RESTORE ${name}`) {
+    return res.status(400).json({ message: `Để xác nhận, hãy nhập chính xác: RESTORE ${name}` });
   }
   if (restoreInProgress) return res.status(409).json({ message: 'Đang có một tiến trình khôi phục khác.' });
 
@@ -136,7 +136,7 @@ router.post('/backups/:name/restore', async (req, res, next) => {
         child.once('close', resolve);
       });
       const [exitCode] = await Promise.all([exitCodePromise, streamPromise]);
-      if (exitCode !== 0) throw new Error(stderr || \`mysql exited with code \${exitCode}\`);
+      if (exitCode !== 0) throw new Error(stderr || `mysql exited with code ${exitCode}`);
     } finally {
       await prisma.$connect().catch(() => {});
     }
@@ -183,16 +183,16 @@ router.get('/dashboard/timeseries', async (req, res, next) => {
     // The date range is bounded to at most 365 days and the response stays one row per day.
     const [userRows, transactionRows] = await Promise.all([
       prisma.$queryRaw`SELECT DATE_FORMAT(createdAt, '%Y-%m-%d') AS day, COUNT(*) AS total
-        FROM \`User\`
+        FROM `User`
         WHERE createdAt >= ${from}
         GROUP BY DATE_FORMAT(createdAt, '%Y-%m-%d')`,
-      prisma.$queryRaw`SELECT DATE_FORMAT(\`date\`, '%Y-%m-%d') AS day,
+      prisma.$queryRaw`SELECT DATE_FORMAT(`date`, '%Y-%m-%d') AS day,
           COUNT(*) AS transactions,
           COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS income,
           COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense
-        FROM \`Transaction\`
-        WHERE \`date\` >= ${from}
-        GROUP BY DATE_FORMAT(\`date\`, '%Y-%m-%d')`
+        FROM `Transaction`
+        WHERE `date` >= ${from}
+        GROUP BY DATE_FORMAT(`date`, '%Y-%m-%d')`
     ]);
 
     const buckets = new Map();
@@ -627,7 +627,7 @@ router.get('/notifications', async (req, res, next) => {
           COUNT(*) AS recipients,
           SUM(CASE WHEN readAt IS NOT NULL THEN 1 ELSE 0 END) AS readCount,
           SUM(CASE WHEN readAt IS NULL THEN 1 ELSE 0 END) AS unreadCount
-        FROM \`Notification\`
+        FROM `Notification`
         WHERE kind = 'system'
           AND (${!hasSearch} OR title LIKE CONCAT('%', ${q.search || ''}, '%') OR body LIKE CONCAT('%', ${q.search || ''}, '%'))
         GROUP BY title, body, createdAt
@@ -636,7 +636,7 @@ router.get('/notifications', async (req, res, next) => {
       prisma.$queryRaw`SELECT COUNT(*) AS total
         FROM (
           SELECT 1
-          FROM \`Notification\`
+          FROM `Notification`
           WHERE kind = 'system'
             AND (${!hasSearch} OR title LIKE CONCAT('%', ${q.search || ''}, '%') OR body LIKE CONCAT('%', ${q.search || ''}, '%'))
           GROUP BY title, body, createdAt
