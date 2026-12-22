@@ -146,6 +146,15 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(searchedSettingsHistory.response.status, 200);
   assert.ok(searchedSettingsHistory.data.items.length > 0);
   assert.ok(searchedSettingsHistory.data.items.every((item) => item.actor?.email === emails[0]));
+  const settingsHistoryPage = await request('/admin/settings/history?page=1&limit=2', { token: tokenA });
+  assert.equal(settingsHistoryPage.response.status, 200);
+  assert.equal(settingsHistoryPage.data.page, 1);
+  assert.equal(settingsHistoryPage.data.limit, 2);
+  assert.ok(settingsHistoryPage.data.items.length <= 2);
+  assert.ok(settingsHistoryPage.data.total >= settingsHistoryPage.data.items.length);
+  assert.equal((await request('/admin/settings/history?page=0', { token: tokenA })).response.status, 400);
+  assert.equal((await request('/admin/settings/history?limit=101', { token: tokenA })).response.status, 400);
+  assert.equal((await request('/admin/settings/history?search=' + 'x'.repeat(101), { token: tokenA })).response.status, 400);
 
   const broadcast = await request('/admin/notifications', { token: tokenA, method: 'POST', body: { title: 'Admin integration broadcast', body: 'Broadcast test message' } });
   assert.equal(broadcast.response.status, 201);
