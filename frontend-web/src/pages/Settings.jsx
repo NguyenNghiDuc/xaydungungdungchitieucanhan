@@ -10,7 +10,7 @@ const initialSettings = {
 
 export default function Settings() {
   const { user, updateUser, logout } = useAuth();
-  const [profile, setProfile] = useState({ name: user?.name || '' });
+  const [profile, setProfile] = useState({ name: user?.name || '', phoneNumber: user?.phoneNumber || '' });
   const [settings, setSettings] = useState(initialSettings);
   const [sessions, setSessions] = useState([]);
   const [securityActivity, setSecurityActivity] = useState([]);
@@ -148,7 +148,7 @@ export default function Settings() {
           <label className="btn-secondary cursor-pointer">Đổi ảnh<input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={uploadAvatar}/></label>
           <div className="text-sm text-slate-500">{user?.email}<div className="mt-1">{user?.emailVerifiedAt ? 'Email đã xác thực' : 'Email chưa xác thực'}</div></div>
         </div>
-        <form onSubmit={updateProfile} className="mt-4 flex flex-wrap gap-3"><input className="input max-w-sm" value={profile.name} onChange={(event) => setProfile({ name: event.target.value })} minLength={2} maxLength={100} required/><button className="btn-primary">Lưu tên</button></form>
+        <form onSubmit={updateProfile} className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">Họ và tên<input className="input mt-1 w-full" value={profile.name} onChange={(event) => setProfile((current) => ({ ...current, name: event.target.value }))} minLength={2} maxLength={100} required/></label><label className="text-sm">Số điện thoại<input className="input mt-1 w-full" type="tel" inputMode="tel" autoComplete="tel" placeholder="0912345678 hoặc +84912345678" value={profile.phoneNumber} onChange={(event) => setProfile((current) => ({ ...current, phoneNumber: event.target.value }))} maxLength={20} pattern="(?:\+84|0)(?:3|5|7|8|9)[0-9]{8}" title="Nhập số điện thoại Việt Nam gồm 10 số hoặc bắt đầu bằng +84"/></label><button className="btn-primary sm:col-span-2 sm:justify-self-start">Lưu thông tin</button></form>
         {!user?.emailVerifiedAt && <div className="mt-4 flex flex-wrap gap-2"><button onClick={sendOtp} className="btn-secondary">Gửi OTP email</button><form onSubmit={verifyEmail} className="flex gap-2"><input className="input max-w-40" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="Mã 6 số" value={code} onChange={(event) => setCode(event.target.value)} required/><button className="btn-primary">Xác thực</button></form></div>}
       </section>
 

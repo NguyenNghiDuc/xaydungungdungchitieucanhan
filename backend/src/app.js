@@ -55,7 +55,7 @@ app.get('/api/health', async (_req, res, next) => {
     next(error);
   }
 });
-app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 }), authRoutes);
+app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, skip: () => process.env.NODE_ENV === 'test' }), authRoutes);
 const adminRateLimit = rateLimit({
   windowMs: 60 * 1000,
   limit: 120,

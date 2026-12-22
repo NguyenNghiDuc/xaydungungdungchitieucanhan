@@ -88,6 +88,7 @@ jobs:
           SHADOW_DATABASE_URL: mysql://root:root@127.0.0.1:3306/safespend_shadow
           JWT_SECRET: ci-only-secret-with-at-least-32-characters
           PORT: 4000
+          NODE_ENV: test
           CORS_ORIGIN: http://localhost:5173
         run: |
           nohup npm start > /tmp/safespend-api.log 2>&1 &

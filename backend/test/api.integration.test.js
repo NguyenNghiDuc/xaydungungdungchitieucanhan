@@ -142,6 +142,30 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   const me = await request('/auth/me', { token: tokenA });
   assert.equal(me.response.status, 200);
   assert.equal(me.data.email, emailA);
+  assert.equal(me.data.phoneNumber, null);
+
+  const updatedProfile = await request('/auth/me', {
+    token: tokenA,
+    method: 'PUT',
+    body: { name: 'SafeSpend Tester A', phoneNumber: '0912345678' }
+  });
+  assert.equal(updatedProfile.response.status, 200);
+  assert.equal(updatedProfile.data.phoneNumber, '0912345678');
+  const reloadedProfile = await request('/auth/me', { token: tokenA });
+  assert.equal(reloadedProfile.data.phoneNumber, '0912345678');
+  const invalidPhone = await request('/auth/me', {
+    token: tokenA,
+    method: 'PUT',
+    body: { name: 'SafeSpend Tester A', phoneNumber: '12345' }
+  });
+  assert.equal(invalidPhone.response.status, 400);
+  const clearedPhone = await request('/auth/me', {
+    token: tokenA,
+    method: 'PUT',
+    body: { name: 'SafeSpend Tester A', phoneNumber: '' }
+  });
+  assert.equal(clearedPhone.response.status, 200);
+  assert.equal(clearedPhone.data.phoneNumber, null);
 
   const categoriesA = await request('/categories', { token: tokenA });
   const categoriesB = await request('/categories', { token: tokenB });
