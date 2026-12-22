@@ -78,6 +78,7 @@ model User {
   email                 String                  @unique
   password              String
   avatar                String?
+  phoneNumber           String?                 @db.VarChar(20)
   role                  UserRole                @default(user)
   status                AccountStatus           @default(active)
   emailVerifiedAt       DateTime?
