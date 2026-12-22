@@ -47,6 +47,12 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.ok(Array.isArray(dashboard.data.recentActivity));
   assert.ok(dashboard.data.admins >= 2);
 
+  assert.equal((await request('/admin/backups', { token: userToken })).response.status, 403);
+  const backups = await request('/admin/backups', { token: tokenA });
+  assert.equal(backups.response.status, 200);
+  assert.ok(Array.isArray(backups.data.items));
+  assert.ok(backups.data.items.every((item) => typeof item.name === 'string' && Number.isInteger(item.sizeBytes) && item.sizeBytes >= 0));
+
   assert.equal((await request('/admin/roles', { token: userToken })).response.status, 403);
   const roleOverview = await request('/admin/roles', { token: tokenA });
   assert.equal(roleOverview.response.status, 200);
