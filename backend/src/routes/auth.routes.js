@@ -433,7 +433,7 @@ router.get('/me', authRequired, async (req, res, next) => {
 
 router.put('/me', authRequired, async (req, res, next) => {
   try {
-    const phoneSchema = z.string().trim().max(20).refine((value) => value === '' || /^(?:\\+84|0)(?:3|5|7|8|9)\\d{8}$/.test(value), 'Số điện thoại Việt Nam không hợp lệ').transform((value) => value || null);
+    const phoneSchema = z.string().trim().max(20).refine((value) => value === '' || /^(?:\+84|0)(?:3|5|7|8|9)\d{8}$/.test(value), 'Số điện thoại Việt Nam không hợp lệ').transform((value) => value || null);
     const data = z.object({
       name: z.string().trim().min(2).max(100),
       phoneNumber: phoneSchema.optional()
