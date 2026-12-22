@@ -25,10 +25,23 @@ router.get('/dashboard/timeseries', async (req, res, next) => {
     const from = new Date();
     from.setUTCHours(0, 0, 0, 0);
     from.setUTCDate(from.getUTCDate() - q.days + 1);
-    const [users, transactions] = await Promise.all([
-      prisma.user.findMany({ where: { createdAt: { gte: from } }, select: { createdAt: true } }),
-      prisma.transaction.findMany({ where: { date: { gte: from } }, select: { date: true, type: true, amount: true } })
+
+    // Aggregate in MySQL instead of loading every matching transaction into Node.
+    // The date range is bounded to at most 365 days and the response stays one row per day.
+    const [userRows, transactionRows] = await Promise.all([
+      prisma.$queryRaw`SELECT DATE_FORMAT(createdAt, '%Y-%m-%d') AS day, COUNT(*) AS total
+        FROM User
+        WHERE createdAt >= ${from}
+        GROUP BY DATE_FORMAT(createdAt, '%Y-%m-%d')`,
+      prisma.$queryRaw`SELECT DATE_FORMAT(`date`, '%Y-%m-%d') AS day,
+          COUNT(*) AS transactions,
+          COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS income,
+          COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense
+        FROM Transaction
+        WHERE `date` >= ${from}
+        GROUP BY DATE_FORMAT(`date`, '%Y-%m-%d')`
     ]);
+
     const buckets = new Map();
     for (let i = 0; i < q.days; i++) {
       const date = new Date(from);
@@ -36,18 +49,18 @@ router.get('/dashboard/timeseries', async (req, res, next) => {
       const key = date.toISOString().slice(0, 10);
       buckets.set(key, { date: key, newUsers: 0, transactions: 0, income: 0, expense: 0 });
     }
-    for (const user of users) {
-      const key = new Date(user.createdAt).toISOString().slice(0, 10);
-      if (buckets.has(key)) buckets.get(key).newUsers++;
+    for (const row of userRows) {
+      const bucket = buckets.get(row.day);
+      if (bucket) bucket.newUsers = Number(row.total);
     }
-    for (const tx of transactions) {
-      const key = new Date(tx.date).toISOString().slice(0, 10);
-      const bucket = buckets.get(key);
+    for (const row of transactionRows) {
+      const bucket = buckets.get(row.day);
       if (!bucket) continue;
-      bucket.transactions++;
-      if (tx.type === 'income') bucket.income += Number(tx.amount);
-      if (tx.type === 'expense') bucket.expense += Number(tx.amount);
+      bucket.transactions = Number(row.transactions);
+      bucket.income = Number(row.income);
+      bucket.expense = Number(row.expense);
     }
+
     res.json({ days: q.days, from, to: new Date(), items: [...buckets.values()] });
   } catch (error) { next(error); }
 });
