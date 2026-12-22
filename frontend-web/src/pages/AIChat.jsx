@@ -105,8 +105,16 @@ export default function AIChat() {
     api.get('/ai/agent/fraud-detection').then(({ data }) => { setFraudAnalysis(data); return loadRiskAlerts(); }).catch((error) => setFraudError(error.response?.data?.message || 'Không thể kiểm tra giao dịch đáng ngờ'));
   }, [checkAiStatus, loadConversations]);
 
+  const hasMountedChat = useRef(false);
+
   useEffect(() => {
-    end.current?.scrollIntoView({ behavior: 'smooth' });
+    // Do not move the page when the AI route first opens. Only follow new
+    // messages after the user starts interacting with the conversation.
+    if (!hasMountedChat.current) {
+      hasMountedChat.current = true;
+      return;
+    }
+    end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages]);
 
   const openConversation = async (id) => {
