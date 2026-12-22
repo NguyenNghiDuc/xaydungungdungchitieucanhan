@@ -406,6 +406,16 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   assert.equal(Number(budgetList.data.find((item) => item.id === budgetId).spent), 250);
   const updateBudget = await request(`/budgets/${budgetId}`, { token: tokenA, method: 'PUT', body: { amount: 600 } });
   assert.equal(Number(updateBudget.data.amount), 600);
+  const foreignDashboardWallet = await prisma.wallet.create({
+    data: { userId: userAId, name: 'Dashboard USD wallet', type: 'cash', currency: 'USD', balance: 125 }
+  });
+  const dashboard = await request('/dashboard', { token: tokenA });
+  assert.equal(dashboard.response.status, 200);
+  assert.equal(dashboard.data.balance, 750);
+  assert.deepEqual(dashboard.data.walletBalancesByCurrency, [
+    { currency: 'VND', balance: 750 }, { currency: 'USD', balance: 125 }
+  ]);
+  await prisma.wallet.delete({ where: { id: foreignDashboardWallet.id } });
   const report = await request('/reports/summary', { token: tokenA });
   assert.equal(report.response.status, 200);
   assert.equal(report.data.expense, 250);

@@ -53,8 +53,14 @@ router.get('/dashboard', async (req, res, next) => {
     ]);
     const categories = await prisma.category.findMany({ where: { id: { in: categoryRows.map((row) => row.categoryId).filter(Boolean) }, userId: req.userId } });
     const categoryMap = new Map(categories.map((category) => [category.id, category]));
+    const walletBalancesByCurrency = Object.entries(wallets.reduce((totals, wallet) => {
+      const currency = String(wallet.currency || 'VND').toUpperCase();
+      totals[currency] = (totals[currency] || 0) + Number(wallet.balance);
+      return totals;
+    }, {})).map(([currency, balance]) => ({ currency, balance }));
     res.json(serialize({
-      balance: wallets.reduce((sum, wallet) => sum + Number(wallet.balance), 0),
+      balance: walletBalancesByCurrency.find((item) => item.currency === 'VND')?.balance || 0,
+      walletBalancesByCurrency,
       income: Number(income._sum.amount || 0),
       expense: Number(expense._sum.amount || 0),
       recent,
