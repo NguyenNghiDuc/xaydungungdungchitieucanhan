@@ -158,7 +158,21 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(adminSessions.response.status, 200);
   assert.ok(adminSessions.data.items.length >= 1);
   assert.ok(adminSessions.data.items.every((item) => item.user.email === emails[2]));
-  for (const endpoint of ['/admin/transactions', '/admin/wallets', '/admin/budgets']) {
+  const adminTransactions = await request('/admin/transactions?limit=2&page=1', { token: tokenA });
+  assert.equal(adminTransactions.response.status, 200);
+  assert.ok(Array.isArray(adminTransactions.data.items));
+  assert.equal(adminTransactions.data.page, 1);
+  assert.equal(adminTransactions.data.limit, 2);
+  assert.equal(typeof adminTransactions.data.total, 'number');
+  assert.equal(typeof adminTransactions.data.totalPages, 'number');
+  assert.ok(adminTransactions.data.items.length <= 2);
+  const searchedTransactions = await request('/admin/transactions?search=' + encodeURIComponent('no-match-' + suffix), { token: tokenA });
+  assert.equal(searchedTransactions.response.status, 200);
+  assert.equal(searchedTransactions.data.total, 0);
+  assert.deepEqual(searchedTransactions.data.items, []);
+  assert.equal((await request('/admin/transactions?page=0', { token: tokenA })).response.status, 400);
+  assert.equal((await request('/admin/transactions?limit=101', { token: tokenA })).response.status, 400);
+  for (const endpoint of ['/admin/wallets', '/admin/budgets']) {
     const result = await request(endpoint, { token: tokenA });
     assert.equal(result.response.status, 200, endpoint);
     assert.ok(Array.isArray(result.data.items), endpoint);
