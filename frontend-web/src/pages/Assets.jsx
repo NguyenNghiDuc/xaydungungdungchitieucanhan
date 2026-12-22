@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { api } from '../services/api';
+import '../styles/Assets.css';
 const money = v => new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(v||0);
 const blank = {name:'',kind:'other',currentValue:'',note:''};
 export default function Assets(){
