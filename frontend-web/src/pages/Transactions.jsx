@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Edit2, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { api } from '../services/api';
+import '../styles/Transactions.css';
 
 const money = (v) => new Intl.NumberFormat('vi-VN', { style:'currency', currency:'VND' }).format(v || 0);
 export default function Transactions() {
