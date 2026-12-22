@@ -10,6 +10,7 @@ import authRoutes from './routes/auth.routes.js';
 import financeRoutes from './routes/finance.routes.js';
 import aiRoutes from './routes/ai.routes.js';
 import { adminRequired, authRequired } from './middleware/auth.js';
+import { runtimeMetricsMiddleware } from './services/runtime-metrics.service.js';
 import workspaceRoutes from './routes/workspace.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import receiptsRoutes from './routes/receipts.routes.js';
