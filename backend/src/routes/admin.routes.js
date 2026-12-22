@@ -381,8 +381,14 @@ router.get('/reports/export.csv', async (req, res, next) => {
     const where = buildAdminDateFilter(q.from, q.to, req.query.to);
     const rows = await prisma.transaction.findMany({
       where, include: { user: { select: { email: true, name: true } }, wallet: { select: { name: true, currency: true } }, category: { select: { name: true } } },
-      orderBy: { date: 'desc' }, take: 50000
+      orderBy: { date: 'desc' }, take: 50001
     });
+    if (rows.length > 50000) {
+      return res.status(413).json({
+        code: 'ADMIN_CSV_EXPORT_LIMIT',
+        message: 'Báo cáo có hơn 50.000 giao dịch. Hãy chọn khoảng ngày hẹp hơn để xuất đầy đủ dữ liệu.'
+      });
+    }
     const cell = (value, untrustedText = false) => {
       let text = String(value ?? '').replace(/[\\r\\n]+/g, ' ');
       // Prevent spreadsheet formula execution from user-controlled text fields.
