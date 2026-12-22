@@ -5,6 +5,41 @@ import { serialize } from '../utils/serialize.js';
 
 const router = Router();
 
+router.get('/dashboard/timeseries', async (req, res, next) => {
+  try {
+    const q = z.object({
+      days: z.coerce.number().int().min(7).max(365).default(30)
+    }).parse(req.query);
+    const from = new Date();
+    from.setUTCHours(0, 0, 0, 0);
+    from.setUTCDate(from.getUTCDate() - q.days + 1);
+    const [users, transactions] = await Promise.all([
+      prisma.user.findMany({ where: { createdAt: { gte: from } }, select: { createdAt: true } }),
+      prisma.transaction.findMany({ where: { date: { gte: from } }, select: { date: true, type: true, amount: true } })
+    ]);
+    const buckets = new Map();
+    for (let i = 0; i < q.days; i++) {
+      const date = new Date(from);
+      date.setUTCDate(from.getUTCDate() + i);
+      const key = date.toISOString().slice(0, 10);
+      buckets.set(key, { date: key, newUsers: 0, transactions: 0, income: 0, expense: 0 });
+    }
+    for (const user of users) {
+      const key = new Date(user.createdAt).toISOString().slice(0, 10);
+      if (buckets.has(key)) buckets.get(key).newUsers++;
+    }
+    for (const tx of transactions) {
+      const key = new Date(tx.date).toISOString().slice(0, 10);
+      const bucket = buckets.get(key);
+      if (!bucket) continue;
+      bucket.transactions++;
+      if (tx.type === 'income') bucket.income += Number(tx.amount);
+      if (tx.type === 'expense') bucket.expense += Number(tx.amount);
+    }
+    res.json({ days: q.days, from, to: new Date(), items: [...buckets.values()] });
+  } catch (error) { next(error); }
+});
+
 router.get('/dashboard', async (_req, res, next) => {
   try {
     const [users, activeUsers, lockedUsers, admins, transactions, recentUsers, recentActivity] = await Promise.all([
