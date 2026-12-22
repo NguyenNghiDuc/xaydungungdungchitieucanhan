@@ -792,13 +792,13 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   }
 
   // A failed first request must not create a dangling, empty conversation.
-  const beforeFailedFirstChat = await prisma.aiChatTestConversation.count({ where: { userId: userAId } });
+  const beforeFailedFirstChat = await prisma.aiConversation.count({ where: { userId: userAId } });
   const firstChat = await request('/ai/chat', {
     token: tokenA, method: 'POST', body: { message: 'Kiểm tra kết nối AI lần đầu' }
   });
   if (!aiStatus.data.available) {
     assert.ok([503, 504].includes(firstChat.response.status));
-    const afterFailedFirstChat = await prisma.aiChatTestConversation.count({ where: { userId: userAId } });
+    const afterFailedFirstChat = await prisma.aiConversation.count({ where: { userId: userAId } });
     assert.equal(afterFailedFirstChat, beforeFailedFirstChat);
   } else {
     assert.equal(firstChat.response.status, 200);
