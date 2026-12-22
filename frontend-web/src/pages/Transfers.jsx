@@ -1,6 +1,7 @@
 import { useEffect,useState } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import { api } from '../services/api';
+import '../styles/Transfers.css';
 const money=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(v||0);
 export default function Transfers(){
  const [wallets,setWallets]=useState([]),[items,setItems]=useState([]),[form,setForm]=useState({fromWalletId:'',toWalletId:'',amount:'',note:''}),[error,setError]=useState(''),[message,setMessage]=useState('');
