@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, Send, Upload, TrendingUp, Plus, MessageSquare, Trash2, Sparkles, RefreshCw, ShieldCheck, CheckCircle2, CircleX, Search, X, Menu, Copy } from 'lucide-react';
 import { api } from '../services/api';
+import '../styles/AIChat.css';
 
 const money = (value) => new Intl.NumberFormat('vi-VN').format(Number(value || 0)) + ' ₫';
 const suggestions = [
