@@ -1,0 +1,1 @@
+import AdminDataModule from'./AdminDataModule';import'../../styles/Admin/AdminMonitoring.css';export default function AdminMonitoring(){return <AdminDataModule title="Giám sát" description="Giám sát SafeSpend." notice="Chưa có API monitoring tổng hợp. Không tự suy diễn trạng thái healthy."/>}

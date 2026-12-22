@@ -1,0 +1,1 @@
+import AdminDataModule from'./AdminDataModule';import'../../styles/Admin/AdminSystemSettings.css';export default function AdminSystemSettings(){return <AdminDataModule title="Cài đặt hệ thống" description="Cài đặt hệ thống SafeSpend." notice="Chưa có API cấu hình hệ thống ngoài cấu hình AI."/>}

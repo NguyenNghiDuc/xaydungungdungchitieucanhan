@@ -13,7 +13,7 @@ import Goals from './pages/Goals';
 import Debts from './pages/Debts';
 import Reports from './pages/Reports';
 import Notifications from './pages/Notifications';
-import Admin from './pages/Admin';
+import Admin from './pages/Admin/Admin';
 import Assets from './pages/Assets';
 import ExpenseGroups from './pages/ExpenseGroups';
 import Calendar from './pages/Calendar';
@@ -46,7 +46,7 @@ export default function App() {
       <Route path="/notifications" element={<Notifications />} />
       <Route path="/ai" element={<AIChat />} />
       <Route path="/settings" element={<Settings />} />
-      <Route path="/admin" element={<Admin />} />
+      <Route path="/admin/*" element={<Admin />} />
     </Route>
   </Routes></AuthProvider>;
 }

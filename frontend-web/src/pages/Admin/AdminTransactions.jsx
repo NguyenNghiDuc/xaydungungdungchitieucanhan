@@ -1,0 +1,1 @@
+import AdminDataModule from'./AdminDataModule';import'../../styles/Admin/AdminTransactions.css';export default function AdminTransactions(){return <AdminDataModule title="Giao dịch" description="Giao dịch SafeSpend." notice="Chưa có API Admin tra cứu giao dịch toàn hệ thống."/>}

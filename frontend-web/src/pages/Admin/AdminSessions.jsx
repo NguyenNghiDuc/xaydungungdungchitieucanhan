@@ -1,0 +1,1 @@
+import AdminDataModule from'./AdminDataModule';import'../../styles/Admin/AdminSessions.css';export default function AdminSessions(){return <AdminDataModule title="Phiên đăng nhập" description="Phiên đăng nhập SafeSpend." notice="Chưa có API Admin để liệt kê và thu hồi phiên."/>}

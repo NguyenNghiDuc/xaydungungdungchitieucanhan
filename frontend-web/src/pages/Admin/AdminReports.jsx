@@ -1,0 +1,1 @@
+import AdminDataModule from'./AdminDataModule';import'../../styles/Admin/AdminReports.css';export default function AdminReports(){return <AdminDataModule title="Báo cáo" description="Báo cáo SafeSpend." notice="Chưa có API báo cáo quản trị hoặc xuất CSV/Excel."/>}

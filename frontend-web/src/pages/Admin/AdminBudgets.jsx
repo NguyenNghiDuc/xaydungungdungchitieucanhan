@@ -1,0 +1,1 @@
+import AdminDataModule from'./AdminDataModule';import'../../styles/Admin/AdminBudgets.css';export default function AdminBudgets(){return <AdminDataModule title="Ngân sách" description="Ngân sách SafeSpend." notice="Chưa có API Admin tra cứu ngân sách toàn hệ thống."/>}

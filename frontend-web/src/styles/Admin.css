@@ -1,4 +1,0 @@
-/* Page-specific styles for Admin. Keep selectors under .page-admin to prevent leakage. */
-.page-admin {
-  min-width: 0;
-}

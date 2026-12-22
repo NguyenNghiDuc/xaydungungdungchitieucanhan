@@ -1,0 +1,1 @@
+import AdminDataModule from'./AdminDataModule';import'../../styles/Admin/AdminRoles.css';export default function AdminRoles(){return <AdminDataModule title="Vai trò & quyền" description="Vai trò & quyền SafeSpend." notice="Backend hiện chỉ có vai trò user/admin; chưa có ma trận quyền theo module."/>}

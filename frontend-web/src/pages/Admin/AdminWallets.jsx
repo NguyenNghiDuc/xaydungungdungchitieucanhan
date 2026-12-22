@@ -1,0 +1,1 @@
+import AdminDataModule from'./AdminDataModule';import'../../styles/Admin/AdminWallets.css';export default function AdminWallets(){return <AdminDataModule title="Ví" description="Ví SafeSpend." notice="Chưa có API Admin tra cứu ví toàn hệ thống."/>}
