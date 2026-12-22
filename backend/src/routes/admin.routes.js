@@ -461,29 +461,45 @@ router.get('/notifications', async (req, res, next) => {
       page: z.coerce.number().int().min(1).default(1),
       limit: z.coerce.number().int().min(1).max(100).default(20)
     }).parse(req.query);
-    const where = q.search ? { OR: [{ title: { contains: q.search } }, { body: { contains: q.search } }] } : {};
-    const grouped = await prisma.notification.groupBy({
-      by: ['title', 'body', 'createdAt'],
-      where: { kind: 'system', ...where },
-      _count: { _all: true },
-      _min: { id: true },
-      orderBy: { createdAt: 'desc' },
-      skip: (q.page - 1) * q.limit,
-      take: q.limit
-    });
-    const totalGroups = await prisma.notification.groupBy({
-      by: ['title', 'body', 'createdAt'],
-      where: { kind: 'system', ...where },
-      _count: { _all: true }
-    });
-    const items = await Promise.all(grouped.map(async (g) => {
-      const [read, unread] = await Promise.all([
-        prisma.notification.count({ where: { kind: 'system', title: g.title, body: g.body, createdAt: g.createdAt, readAt: { not: null } } }),
-        prisma.notification.count({ where: { kind: 'system', title: g.title, body: g.body, createdAt: g.createdAt, readAt: null } })
-      ]);
-      return { id: g._min.id, title: g.title, body: g.body, createdAt: g.createdAt, recipients: g._count._all, read, unread };
+    const offset = (q.page - 1) * q.limit;
+    const hasSearch = Boolean(q.search);
+    // Aggregate recipient/read counts in MySQL so history requires only two
+    // bounded-result queries, rather than loading every group and issuing N+1 counts.
+    const [grouped, totalRows] = await Promise.all([
+      prisma.$queryRaw`SELECT
+          MIN(id) AS id,
+          title,
+          body,
+          createdAt,
+          COUNT(*) AS recipients,
+          SUM(CASE WHEN readAt IS NOT NULL THEN 1 ELSE 0 END) AS readCount,
+          SUM(CASE WHEN readAt IS NULL THEN 1 ELSE 0 END) AS unreadCount
+        FROM \`Notification\`
+        WHERE kind = 'system'
+          AND (${!hasSearch} OR title LIKE CONCAT('%', ${q.search || ''}, '%') OR body LIKE CONCAT('%', ${q.search || ''}, '%'))
+        GROUP BY title, body, createdAt
+        ORDER BY createdAt DESC
+        LIMIT ${q.limit} OFFSET ${offset}`,
+      prisma.$queryRaw`SELECT COUNT(*) AS total
+        FROM (
+          SELECT 1
+          FROM \`Notification\`
+          WHERE kind = 'system'
+            AND (${!hasSearch} OR title LIKE CONCAT('%', ${q.search || ''}, '%') OR body LIKE CONCAT('%', ${q.search || ''}, '%'))
+          GROUP BY title, body, createdAt
+        ) AS notification_groups`
+    ]);
+    const total = Number(totalRows[0]?.total ?? 0);
+    const items = grouped.map((g) => ({
+      id: g.id,
+      title: g.title,
+      body: g.body,
+      createdAt: g.createdAt,
+      recipients: Number(g.recipients),
+      read: Number(g.readCount),
+      unread: Number(g.unreadCount)
     }));
-    res.json({ items, page: q.page, limit: q.limit, total: totalGroups.length, totalPages: Math.ceil(totalGroups.length / q.limit) });
+    res.json({ items, page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) });
   } catch (error) { next(error); }
 });
 
