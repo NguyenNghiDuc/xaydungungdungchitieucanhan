@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, History, Undo2 } from 'lucide-react';
+import { Plus, History, Undo2, Pencil } from 'lucide-react';
 import { api } from '../services/api';
 import '../styles/Debts.css';
 
@@ -11,6 +11,7 @@ export default function Debts() {
   const [wallets, setWallets] = useState([]);
   const [form, setForm] = useState(blank);
   const [open, setOpen] = useState(false);
+  const [editingDebt, setEditingDebt] = useState(null);
   const [message, setMessage] = useState('');
   const [historyId, setHistoryId] = useState(null);
   const [paymentDebt, setPaymentDebt] = useState(null);
@@ -23,9 +24,19 @@ export default function Debts() {
   const submit = async (event) => {
     event.preventDefault();
     try {
-      await api.post('/debts', { ...form, principal: Number(form.principal), dueAt: form.dueAt ? new Date(`${form.dueAt}T23:59:59`).toISOString() : null });
-      setForm(blank); setOpen(false); setMessage('Đã tạo khoản nợ/cho vay'); await load();
+      const payload = { ...form, principal: Number(form.principal), dueAt: form.dueAt ? new Date(`${form.dueAt}T23:59:59`).toISOString() : null };
+      if (editingDebt) {
+        await api.put(`/debts/${editingDebt.id}`, { counterparty: payload.counterparty, principal: payload.principal, description: payload.description, dueAt: payload.dueAt });
+      } else {
+        await api.post('/debts', payload);
+      }
+      setForm(blank); setEditingDebt(null); setOpen(false); setMessage(editingDebt ? 'Đã cập nhật khoản nợ' : 'Đã tạo khoản nợ/cho vay'); await load();
     } catch (error) { setMessage(error.response?.data?.message || 'Không thể tạo khoản nợ'); }
+  };
+  const edit = (debt) => {
+    setEditingDebt(debt);
+    setForm({ type: debt.type, counterparty: debt.counterparty || '', principal: String(debt.principal), description: debt.description || '', dueAt: debt.dueAt ? new Date(debt.dueAt).toISOString().slice(0, 10) : '' });
+    setOpen(true);
   };
   const pay = (debt) => {
     if (!wallets.length) return setMessage('Hãy tạo ví trước khi ghi nhận thanh toán');
@@ -78,6 +89,7 @@ export default function Debts() {
           <div><p className="font-semibold">{debt.counterparty} · {debt.type === 'payable' ? 'Phải trả' : 'Phải thu'}</p><p className="mt-1 text-sm text-slate-500">{debt.description || 'Không có ghi chú'}{debt.dueAt ? ` · Hạn ${new Date(debt.dueAt).toLocaleDateString('vi-VN')}` : ''}</p><p className="mt-1 text-sm">Còn {money(remaining)} / {money(debt.principal)} · {debt.status}</p></div>
           <div className="flex flex-wrap gap-2">
             {remaining > 0 && <button className="btn-secondary" onClick={() => pay(debt)}>Thanh toán</button>}
+            <button className="btn-secondary" onClick={() => edit(debt)}><Pencil size={14}/>Sửa</button>
             <button className="btn-secondary" onClick={() => setHistoryId(historyId === debt.id ? null : debt.id)}><History size={15}/>{historyId === debt.id ? 'Ẩn lịch sử' : 'Lịch sử'}</button>
             <button className="btn-secondary" onClick={() => remove(debt)}>Xóa</button>
           </div>
@@ -113,6 +125,6 @@ export default function Debts() {
         </div>
       </form>
     </div>}
-    {open && <div className="fixed inset-0 z-20 grid place-items-center bg-slate-950/40 p-4"><form onSubmit={submit} className="w-full max-w-md rounded-2xl bg-white p-6"><h2 className="font-bold">Thêm khoản ghi nhận</h2><label className="label mt-4">Loại</label><select className="input" value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}><option value="payable">Tôi đang nợ</option><option value="receivable">Người khác nợ tôi</option></select><label className="label mt-4">Người vay/cho vay</label><input className="input" value={form.counterparty} onChange={(event) => setForm({ ...form, counterparty: event.target.value })} required/><label className="label mt-4">Số tiền</label><input className="input" type="number" min="0.01" step="0.01" value={form.principal} onChange={(event) => setForm({ ...form, principal: event.target.value })} required/><label className="label mt-4">Ngày đến hạn</label><input className="input" type="date" value={form.dueAt} onChange={(event) => setForm({ ...form, dueAt: event.target.value })}/><label className="label mt-4">Ghi chú</label><input className="input" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })}/><div className="mt-6 flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setOpen(false)}>Hủy</button><button className="btn-primary">Lưu</button></div></form></div>}
+    {open && <div className="fixed inset-0 z-20 grid place-items-center bg-slate-950/40 p-4"><form onSubmit={submit} className="w-full max-w-md rounded-2xl bg-white p-6"><h2 className="font-bold">{editingDebt ? 'Chỉnh sửa khoản ghi nhận' : 'Thêm khoản ghi nhận'}</h2><label className="label mt-4">Loại</label><select className="input" value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}><option value="payable">Tôi đang nợ</option><option value="receivable">Người khác nợ tôi</option></select><label className="label mt-4">Người vay/cho vay</label><input className="input" value={form.counterparty} onChange={(event) => setForm({ ...form, counterparty: event.target.value })} required/><label className="label mt-4">Số tiền</label><input className="input" type="number" min="0.01" step="0.01" value={form.principal} onChange={(event) => setForm({ ...form, principal: event.target.value })} required/><label className="label mt-4">Ngày đến hạn</label><input className="input" type="date" value={form.dueAt} onChange={(event) => setForm({ ...form, dueAt: event.target.value })}/><label className="label mt-4">Ghi chú</label><input className="input" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })}/><div className="mt-6 flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => { setOpen(false); setEditingDebt(null); setForm(blank); }}>Hủy</button><button className="btn-primary">Lưu</button></div></form></div>}
   </div>;
 }

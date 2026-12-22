@@ -484,20 +484,30 @@ router.put('/debts/:id', async (req, res, next) => {
   try {
     const data = z.object({
       counterparty: z.string().trim().min(1).max(120).optional(),
+      principal: amount.optional(),
       description: optionalText(500),
       dueAt: z.coerce.date().nullable().optional(),
       status: z.enum(['open', 'settled', 'overdue']).optional()
     }).strict().parse(req.body);
     const debt = await prisma.debt.findFirst({ where: { id: req.params.id, userId: req.userId } });
     if (!debt) return res.status(404).json({ message: 'Khoản nợ không tồn tại' });
-    const fullyPaid = Number(debt.paidAmount) >= Number(debt.principal);
+    if (data.principal !== undefined && data.principal < Number(debt.paidAmount)) {
+      return res.status(400).json({ message: 'Số tiền gốc không thể thấp hơn số tiền đã thanh toán.' });
+    }
+    const nextPrincipal = data.principal ?? Number(debt.principal);
+    const fullyPaid = Number(debt.paidAmount) >= nextPrincipal;
     if (data.status === 'settled' && !fullyPaid) {
       return res.status(400).json({ message: 'Không thể đánh dấu đã tất toán khi khoản nợ vẫn còn dư.' });
     }
     if (data.status && data.status !== 'settled' && fullyPaid) {
       return res.status(409).json({ message: 'Khoản nợ đã thanh toán đủ; không thể chuyển về trạng thái chưa tất toán.' });
     }
-    const result = await prisma.debt.updateMany({ where: { id: debt.id, userId: req.userId }, data });
+    const updateData = { ...data };
+    if (data.principal !== undefined && data.status === undefined) {
+      updateData.status = fullyPaid ? 'settled'
+        : (data.dueAt ?? debt.dueAt) && (data.dueAt ?? debt.dueAt) < new Date() ? 'overdue' : 'open';
+    }
+    const result = await prisma.debt.updateMany({ where: { id: debt.id, userId: req.userId }, data: updateData });
     if (!result.count) return res.status(404).json({ message: 'Khoản nợ không tồn tại' });
     res.json(serialize(await prisma.debt.findFirst({ where: { id: debt.id, userId: req.userId } })));
   } catch (error) { next(error); }
