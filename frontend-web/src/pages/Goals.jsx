@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2, Target, CalendarClock, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { api } from '../services/api';
+import '../styles/Goals.css';
 
 const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
 const empty = { name: '', targetAmount: '', deadline: '' };
