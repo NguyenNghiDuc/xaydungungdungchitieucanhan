@@ -426,29 +426,36 @@ router.post('/sessions/revoke-others', authRequired, async (req, res, next) => {
 
 router.get('/me', authRequired, async (req, res, next) => {
   try {
-    const user = await prisma.user.findUnique({ where: { id: req.userId }, select: { id: true, name: true, email: true, avatar: true, role: true, emailVerifiedAt: true, twoFactorEnabled: true, createdAt: true } });
+    const user = await prisma.user.findUnique({ where: { id: req.userId }, select: { id: true, name: true, email: true, avatar: true, phoneNumber: true, role: true, emailVerifiedAt: true, twoFactorEnabled: true, createdAt: true } });
     res.json(serialize(user));
   } catch (error) { next(error); }
 });
 
 router.put('/me', authRequired, async (req, res, next) => {
   try {
-    const data = z.object({ name: z.string().trim().min(2).max(100) }).strict().parse(req.body);
-    const previous = await prisma.user.findUnique({ where: { id: req.userId }, select: { name: true } });
+    const phoneSchema = z.string().trim().max(20).refine((value) => value === '' || /^(?:\\+84|0)(?:3|5|7|8|9)\\d{8}$/.test(value), 'Số điện thoại Việt Nam không hợp lệ').transform((value) => value || null);
+    const data = z.object({
+      name: z.string().trim().min(2).max(100),
+      phoneNumber: phoneSchema.optional()
+    }).strict().parse(req.body);
+    const previous = await prisma.user.findUnique({ where: { id: req.userId }, select: { name: true, phoneNumber: true } });
     const user = await prisma.user.update({
       where: { id: req.userId },
       data,
-      select: { id: true, name: true, email: true, avatar: true, role: true, emailVerifiedAt: true }
+      select: { id: true, name: true, email: true, avatar: true, phoneNumber: true, role: true, emailVerifiedAt: true }
     });
-    if (previous?.name !== user.name) {
+    const changedFields = [];
+    if (previous?.name !== user.name) changedFields.push('name');
+    if (previous?.phoneNumber !== user.phoneNumber) changedFields.push('phoneNumber');
+    if (changedFields.length) {
       await prisma.auditLog.create({ data: {
-        actorUserId: req.userId, action: 'security.profile_name_changed', targetType: 'user', targetId: req.userId,
-        metadata: { changedFields: ['name'] }
+        actorUserId: req.userId, action: 'security.profile_updated', targetType: 'user', targetId: req.userId,
+        metadata: { changedFields }
       } });
     }
     res.json(serialize(user));
   } catch (error) {
-    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Dữ liệu không hợp lệ' });
+    if (error instanceof z.ZodError) return res.status(400).json({ message: 'Tên hoặc số điện thoại không hợp lệ. Số điện thoại Việt Nam gồm 10 số hoặc bắt đầu bằng +84.' });
     next(error);
   }
 });
