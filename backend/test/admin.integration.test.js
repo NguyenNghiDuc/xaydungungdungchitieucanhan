@@ -113,7 +113,7 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(dashboardSeries.data.items.length, 7);
   const csvResponse = await fetch(api + '/admin/reports/export.csv', { headers: { Authorization: 'Bearer ' + tokenA } });
   assert.equal(csvResponse.status, 200);
-  assert.match(csvResponse.headers.get('content-type') || '', /text\\/csv/);
+  assert.ok((csvResponse.headers.get('content-type') || '').includes('text/csv'));
   assert.match(await csvResponse.text(), /Date,User,Email,Type,Amount/);
 
 
