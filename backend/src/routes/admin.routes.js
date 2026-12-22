@@ -7,7 +7,7 @@ import { ollamaModelStatus } from '../services/ollama.service.js';
 
 const router = Router();
 function buildAdminDateFilter(from, to, rawTo) {
-  const dateOnly = typeof rawTo === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(rawTo);
+  const dateOnly = typeof rawTo === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawTo);
   const inclusiveTo = to && dateOnly
     ? new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate(), 23, 59, 59, 999))
     : to;
