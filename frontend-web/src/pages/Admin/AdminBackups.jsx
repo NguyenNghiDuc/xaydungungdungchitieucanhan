@@ -94,7 +94,7 @@ export default function AdminBackups() {
       <article className="admin-panel">
         <h2>Bản sao lưu MySQL</h2>
         <p>File SQL được tạo bằng mysqldump với transaction nhất quán. Chỉ quản trị viên mới có thể tạo, tải và khôi phục file.</p>
-        <p><strong>Lưu ý:</strong> Hãy tải file về nơi lưu trữ riêng. Các file trên máy chủ không thay thế cho bản sao lưu ngoại vi. Khi khôi phục, hệ thống tự tạo thêm một bản sao lưu an toàn trước đó. Khôi phục sẽ ghi đè dữ liệu hiện tại; chỉ thực hiện khi chắc chắn chọn đúng file.</p>
+        <p><strong>Lưu ý:</strong> Hệ thống mặc định giữ tối đa 30 bản sao lưu gần nhất (có thể cấu hình bằng BACKUP_RETENTION_COUNT). File cũ hơn sẽ tự được dọn sau khi tạo bản sao lưu mới. Hãy tải file về nơi lưu trữ riêng; file trên máy chủ không thay thế bản sao lưu ngoại vi. Khi khôi phục, hệ thống tự tạo thêm một bản sao lưu an toàn trước đó. Khôi phục sẽ ghi đè dữ liệu hiện tại; chỉ thực hiện khi chắc chắn chọn đúng file.</p>
         <div className="admin-table-wrap">
           {loading ? <p role="status">Đang tải danh sách...</p> : items.length ? (
             <table><thead><tr><th>Tên file</th><th>Ngày tạo</th><th>Dung lượng</th><th>Thao tác</th></tr></thead>
