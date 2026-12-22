@@ -88,6 +88,18 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
     assert.equal(rejected.data.code, 'OLLAMA_MODEL_ENV_MANAGED');
   }
 
+  const settingsHistory = await request('/admin/settings/history?limit=100', { token: tokenA });
+  assert.equal(settingsHistory.response.status, 200);
+  assert.ok(Array.isArray(settingsHistory.data.items));
+  assert.ok(settingsHistory.data.items.some((item) => item.targetType === 'DefaultCategory' && item.action === 'category.default.create'));
+  if (settings.data.aiModelEditable) {
+    assert.ok(settingsHistory.data.items.some((item) => item.targetType === 'SystemSetting' && item.action === 'system.ai-model.update'));
+  }
+  const searchedSettingsHistory = await request('/admin/settings/history?search=' + encodeURIComponent(emails[0]), { token: tokenA });
+  assert.equal(searchedSettingsHistory.response.status, 200);
+  assert.ok(searchedSettingsHistory.data.items.length > 0);
+  assert.ok(searchedSettingsHistory.data.items.every((item) => item.actor?.email === emails[0]));
+
   const broadcast = await request('/admin/notifications', { token: tokenA, method: 'POST', body: { title: 'Admin integration broadcast', body: 'Broadcast test message' } });
   assert.equal(broadcast.response.status, 201);
   assert.ok(broadcast.data.recipients >= 3);
