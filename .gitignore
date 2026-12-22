@@ -1,0 +1,12 @@
+.env
+node_modules/
+dist/
+coverage/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+*.log
+backend/uploads/
+

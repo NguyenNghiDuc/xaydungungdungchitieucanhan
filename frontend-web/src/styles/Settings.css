@@ -1,0 +1,4 @@
+/* Page-specific styles for Settings. Keep selectors under .page-settings to prevent leakage. */
+.page-settings {
+  min-width: 0;
+}

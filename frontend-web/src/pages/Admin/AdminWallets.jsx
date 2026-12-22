@@ -1,0 +1,3 @@
+import AdminDataModule from './AdminDataModule';
+import '../../styles/Admin/AdminWallets.css';
+export default function AdminWallets(){return <AdminDataModule title="Ví toàn hệ thống" description="Tra cứu ví và số dư theo tài khoản; chỉ đọc." className="admin-page-wallets" endpoint="/admin/wallets" columns={[{key:'user',label:'Tài khoản',render:r=>r.user?.email||'—'},{key:'name',label:'Tên ví'},{key:'type',label:'Loại'},{key:'balance',label:'Số dư',render:r=>Number(r.balance).toLocaleString('vi-VN')+' '+(r.currency||'VND')},{key:'_count',label:'Số giao dịch',render:r=>r._count?.transactions??0},{key:'updatedAt',label:'Cập nhật',render:r=>new Date(r.updatedAt).toLocaleString('vi-VN')}]}/>}

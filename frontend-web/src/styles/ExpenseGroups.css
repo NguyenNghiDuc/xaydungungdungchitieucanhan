@@ -1,0 +1,4 @@
+/* Page-specific styles for ExpenseGroups. Keep selectors under .page-expensegroups to prevent leakage. */
+.page-expensegroups {
+  min-width: 0;
+}

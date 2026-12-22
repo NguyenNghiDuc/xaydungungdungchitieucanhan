@@ -1,0 +1,4 @@
+/* Page-specific styles for Wallets. Keep selectors under .page-wallets to prevent leakage. */
+.page-wallets {
+  min-width: 0;
+}

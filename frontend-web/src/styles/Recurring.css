@@ -1,0 +1,4 @@
+/* Page-specific styles for Recurring. Keep selectors under .page-recurring to prevent leakage. */
+.page-recurring {
+  min-width: 0;
+}
