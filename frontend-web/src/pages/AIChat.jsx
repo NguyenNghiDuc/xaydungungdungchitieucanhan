@@ -11,7 +11,7 @@ const suggestions = [
 ];
 
 export default function AIChat() {
-  const [messages, setMessages] = useState([{ role: 'assistant', text: 'Xin chào! Tôi là SafeSpend AI. Tôi có thể phân tích thu chi, ngân sách, mục tiêu tiết kiệm và các khoản nợ dựa trên dữ liệu tài khoản của bạn.' }]);
+  const [messages, setMessages] = useState([{ role: 'assistant', text: 'Xin chào! Rất vui được đồng hành cùng bạn. Bạn muốn xem tình hình tài chính của mình như thế nào hôm nay? Mình có thể giúp bạn kiểm tra tổng quan thu chi, số dư ví, ngân sách, mục tiêu tiết kiệm, các khoản nợ hoặc dự báo dòng tiền.' }]);
   const [text, setText] = useState('');
   const [historySearch, setHistorySearch] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -121,7 +121,7 @@ export default function AIChat() {
 
   const newConversation = () => {
     setConversationId(null);
-    setMessages([{ role: 'assistant', text: 'Xin chào! Bạn muốn kiểm tra hoặc cải thiện điều gì trong tình hình tài chính của mình?' }]);
+    setMessages([{ role: 'assistant', text: 'Xin chào! Rất vui được đồng hành cùng bạn. Bạn muốn xem tình hình tài chính của mình như thế nào hôm nay? Mình có thể giúp bạn kiểm tra tổng quan thu chi, số dư ví, ngân sách, mục tiêu tiết kiệm, các khoản nợ hoặc dự báo dòng tiền.' }]);
     setText('');
     setPageError('');
   };

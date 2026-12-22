@@ -5,7 +5,7 @@ import { api } from '../services/api';
 
 export default function FloatingAIChat() {
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState([{ role: 'assistant', text: 'Xin chào! Mình là SafeSpend AI. Bạn cần hỗ trợ điều gì về thu chi hoặc kế hoạch tài chính?' }]);
+  const [messages, setMessages] = useState([{ role: 'assistant', text: 'Xin chào! Rất vui được đồng hành cùng bạn. Bạn muốn xem tình hình tài chính của mình như thế nào hôm nay? Mình có thể giúp bạn kiểm tra thu chi, số dư ví, ngân sách, tiết kiệm, khoản nợ và dòng tiền.' }]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
