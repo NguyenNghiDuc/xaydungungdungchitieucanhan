@@ -648,7 +648,7 @@ router.get('/notifications', async (req, res, next) => {
           COUNT(*) AS recipients,
           SUM(CASE WHEN readAt IS NOT NULL THEN 1 ELSE 0 END) AS readCount,
           SUM(CASE WHEN readAt IS NULL THEN 1 ELSE 0 END) AS unreadCount
-        FROM `Notification`
+        FROM \`Notification\`
         WHERE kind = 'system'
           AND (${!hasSearch} OR title LIKE CONCAT('%', ${q.search || ''}, '%') OR body LIKE CONCAT('%', ${q.search || ''}, '%'))
         GROUP BY title, body, createdAt
@@ -657,7 +657,7 @@ router.get('/notifications', async (req, res, next) => {
       prisma.$queryRaw`SELECT COUNT(*) AS total
         FROM (
           SELECT 1
-          FROM `Notification`
+          FROM \`Notification\`
           WHERE kind = 'system'
             AND (${!hasSearch} OR title LIKE CONCAT('%', ${q.search || ''}, '%') OR body LIKE CONCAT('%', ${q.search || ''}, '%'))
           GROUP BY title, body, createdAt
