@@ -92,6 +92,30 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(broadcast.response.status, 201);
   assert.ok(broadcast.data.recipients >= 3);
   assert.ok(await prisma.notification.findFirst({ where: { userId: normalUser, title: 'Admin integration broadcast' } }));
+  const notificationHistory = await request('/admin/notifications?search=Admin%20integration%20broadcast', { token: tokenA });
+  assert.equal(notificationHistory.response.status, 200);
+  assert.ok(notificationHistory.data.items.some((item) => item.title === 'Admin integration broadcast'));
+  const adminSessions = await request('/admin/sessions?search=' + encodeURIComponent(emails[2]), { token: tokenA });
+  assert.equal(adminSessions.response.status, 200);
+  assert.ok(adminSessions.data.items.length >= 1);
+  assert.ok(adminSessions.data.items.every((item) => item.user.email === emails[2]));
+  for (const endpoint of ['/admin/transactions', '/admin/wallets', '/admin/budgets']) {
+    const result = await request(endpoint, { token: tokenA });
+    assert.equal(result.response.status, 200, endpoint);
+    assert.ok(Array.isArray(result.data.items), endpoint);
+    assert.equal(typeof result.data.total, 'number', endpoint);
+  }
+  const adminReports = await request('/admin/reports', { token: tokenA });
+  assert.equal(adminReports.response.status, 200);
+  assert.equal(typeof adminReports.data.transactions, 'number');
+  const dashboardSeries = await request('/admin/dashboard/timeseries?days=7', { token: tokenA });
+  assert.equal(dashboardSeries.response.status, 200);
+  assert.equal(dashboardSeries.data.items.length, 7);
+  const csvResponse = await fetch(api + '/admin/reports/export.csv', { headers: { Authorization: 'Bearer ' + tokenA } });
+  assert.equal(csvResponse.status, 200);
+  assert.match(csvResponse.headers.get('content-type') || '', /text\\/csv/);
+  assert.match(await csvResponse.text(), /Date,User,Email,Type,Amount/);
+
 
   const audit = await request('/admin/audit-logs?limit=100', { token: tokenA });
   assert.equal(audit.response.status, 200);
