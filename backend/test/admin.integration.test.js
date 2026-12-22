@@ -125,6 +125,9 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(promotedFilter.data.total, 1);
   assert.equal(promotedFilter.data.items[0].id, normalUser);
   assert.equal((await request(`/admin/users/${normalUser}/role`, { token: tokenA, method: 'PATCH', body: { role: 'user' } })).response.status, 200);
+  // Authorization must use the current database role, not a stale JWT claim or frontend state.
+  assert.equal((await request('/admin/dashboard', { token: relogin.data.token })).response.status, 403);
+  assert.equal((await request('/dashboard', { token: relogin.data.token })).response.status, 200);
 
   const categoryName = `Admin test ${suffix}`;
   const category = await request('/admin/default-categories', { token: tokenA, method: 'POST', body: { name: categoryName, type: 'expense', icon: 'test', color: '#123456' } });
