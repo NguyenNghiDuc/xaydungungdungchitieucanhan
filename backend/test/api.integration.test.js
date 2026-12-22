@@ -432,6 +432,15 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
     body: { name: 'Emergency fund', targetAmount: 500, deadline: new Date(Date.now() + 7 * 86400000).toISOString() }
   });
   assert.equal(goal.response.status, 201);
+  const updatedGoal = await request('/goals/' + goal.data.id, {
+    token: tokenA, method: 'PUT', body: { name: 'Emergency fund updated', targetAmount: 500 }
+  });
+  assert.equal(updatedGoal.response.status, 200);
+  assert.equal(updatedGoal.data.name, 'Emergency fund updated');
+  const foreignGoalEdit = await request('/goals/' + goal.data.id, {
+    token: tokenB, method: 'PUT', body: { name: 'Unauthorized edit' }
+  });
+  assert.equal(foreignGoalEdit.response.status, 404);
   const contributionWithoutWallet = await request('/goals/' + goal.data.id + '/contributions', {
     token: tokenA, method: 'POST', body: { amount: 50 }
   });
@@ -445,6 +454,10 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   });
   assert.equal(contribution.response.status, 201);
   assert.equal(Number(contribution.data.goal.savedAmount), 50);
+  const targetBelowSaved = await request('/goals/' + goal.data.id, {
+    token: tokenA, method: 'PUT', body: { targetAmount: 25 }
+  });
+  assert.equal(targetBelowSaved.response.status, 400);
   assert.ok(contribution.data.transaction?.id);
   assert.equal(Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance), 950);
   const directGoalTransactionEdit = await request('/transactions/' + contribution.data.transaction.id, {
