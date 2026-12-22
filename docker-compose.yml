@@ -83,6 +83,7 @@ services:
     working_dir: /app
     volumes:
       - ./backend:/app
+      - safespend_backups:/backups
     command: sh -c "apk add --no-cache mysql-client && npm install && npx prisma generate && npm run dev"
     environment:
       NODE_ENV: development
@@ -96,7 +97,8 @@ services:
       OLLAMA_REQUEST_TIMEOUT_MS: 180000
       OLLAMA_CONNECT_TIMEOUT_MS: 5000
       OLLAMA_STARTUP_GRACE_MS: 1800000
-      CORS_ORIGIN: http://localhost:5173\n      BACKUP_DIR: /backups
+      CORS_ORIGIN: http://localhost:5173
+      BACKUP_DIR: /backups
     ports:
       - "4000:4000"
     depends_on:
@@ -108,3 +110,4 @@ services:
 volumes:
   safespend_mysql:
   safespend_ollama:
+  safespend_backups:
