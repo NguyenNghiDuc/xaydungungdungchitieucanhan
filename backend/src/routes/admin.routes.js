@@ -213,7 +213,7 @@ router.get('/dashboard/timeseries', async (req, res, next) => {
           COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense
         FROM \`Transaction\`
         WHERE \`date\` >= ${from}
-        GROUP BY DATE_FORMAT(`date`, '%Y-%m-%d')`
+        GROUP BY DATE_FORMAT(\`date\`, '%Y-%m-%d')`
     ]);
 
     const buckets = new Map();
