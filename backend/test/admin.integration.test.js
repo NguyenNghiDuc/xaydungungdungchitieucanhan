@@ -272,6 +272,20 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   }
   if (settings.data.aiModelEditable) assert.ok(actions.includes('system.ai-model.update'));
 
+  const auditPage = await request('/admin/audit-logs?page=1&limit=2', { token: tokenA });
+  assert.equal(auditPage.response.status, 200);
+  assert.equal(auditPage.data.page, 1);
+  assert.equal(auditPage.data.limit, 2);
+  assert.ok(auditPage.data.items.length <= 2);
+  assert.ok(auditPage.data.total >= auditPage.data.items.length);
+  const actionFiltered = await request('/admin/audit-logs?action=user.lock', { token: tokenA });
+  assert.equal(actionFiltered.response.status, 200);
+  assert.ok(actionFiltered.data.items.length > 0);
+  assert.ok(actionFiltered.data.items.every((item) => item.action.includes('user.lock')));
+  assert.equal((await request('/admin/audit-logs?page=0', { token: tokenA })).response.status, 400);
+  assert.equal((await request('/admin/audit-logs?limit=101', { token: tokenA })).response.status, 400);
+  assert.equal((await request('/admin/audit-logs?action=' + 'x'.repeat(121), { token: tokenA })).response.status, 400);
+
   const actorFiltered = await request(`/admin/audit-logs?limit=100&actor=${encodeURIComponent(emails[0])}`, { token: tokenA });
   assert.equal(actorFiltered.response.status, 200);
   assert.ok(actorFiltered.data.items.length > 0);
