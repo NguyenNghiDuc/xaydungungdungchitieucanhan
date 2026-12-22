@@ -97,6 +97,39 @@ router.get('/wallets/transfers', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.delete('/wallets/transfers/:id', async (req, res, next) => {
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const transfer = await tx.walletTransfer.findFirst({
+        where: { id: req.params.id, userId: req.userId },
+        include: { fromWallet: true, toWallet: true }
+      });
+      if (!transfer) throw Object.assign(new Error('Giao dịch chuyển tiền không tồn tại'), { status: 404 });
+      if (transfer.fromWallet.userId !== req.userId || transfer.toWallet.userId !== req.userId
+        || transfer.fromWallet.currency !== transfer.toWallet.currency) {
+        throw Object.assign(new Error('Thông tin ví của giao dịch không hợp lệ; không thể hoàn tác.'), { status: 409 });
+      }
+      const amount = Number(transfer.amount);
+      const claimed = await tx.walletTransfer.deleteMany({ where: { id: transfer.id, userId: req.userId } });
+      if (claimed.count !== 1) throw Object.assign(new Error('Giao dịch đã được hoàn tác hoặc không còn tồn tại.'), { status: 409 });
+      const debited = await tx.wallet.updateMany({
+        where: { id: transfer.toWalletId, userId: req.userId, balance: { gte: amount } },
+        data: { balance: { decrement: amount } }
+      });
+      if (debited.count !== 1) {
+        throw Object.assign(new Error('Số dư ví nhận không đủ để hoàn tác. Hãy kiểm tra số dư trước khi thử lại.'), { status: 409 });
+      }
+      const credited = await tx.wallet.updateMany({
+        where: { id: transfer.fromWalletId, userId: req.userId },
+        data: { balance: { increment: amount } }
+      });
+      if (credited.count !== 1) throw Object.assign(new Error('Không thể cập nhật ví chuyển; thao tác đã được hủy.'), { status: 409 });
+      return { reversedTransferId: transfer.id, amount };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    res.json(result);
+  } catch (error) { next(error); }
+});
+
 router.post('/wallets/:id/adjustments', async (req, res, next) => {
   try {
     const data = z.object({

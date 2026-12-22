@@ -912,6 +912,13 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   const balancesAfterRejectedTransfers = await request('/wallets', { token: tokenA });
   assert.equal(Number(balancesAfterRejectedTransfers.data.find((wallet) => wallet.id === walletA.id).balance), 900);
   assert.equal(Number(balancesAfterRejectedTransfers.data.find((wallet) => wallet.id === transferWallet.data.id).balance), 200);
+  const reversedTransfer = await request(`/wallets/transfers/${transfer.data.id}`, { token: tokenA, method: 'DELETE' });
+  assert.equal(reversedTransfer.response.status, 200);
+  const balancesAfterTransferReversal = await request('/wallets', { token: tokenA });
+  assert.equal(Number(balancesAfterTransferReversal.data.find((wallet) => wallet.id === walletA.id).balance), 1000);
+  assert.equal(Number(balancesAfterTransferReversal.data.find((wallet) => wallet.id === transferWallet.data.id).balance), 100);
+  const doubleTransferReversal = await request(`/wallets/transfers/${transfer.data.id}`, { token: tokenA, method: 'DELETE' });
+  assert.equal(doubleTransferReversal.response.status, 404);
 
   const logout = await request('/auth/logout', { token: tokenA, method: 'POST' });
   assert.equal(logout.response.status, 204);
