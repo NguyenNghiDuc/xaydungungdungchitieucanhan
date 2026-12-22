@@ -33,13 +33,13 @@ router.get('/dashboard/timeseries', async (req, res, next) => {
         FROM User
         WHERE createdAt >= ${from}
         GROUP BY DATE_FORMAT(createdAt, '%Y-%m-%d')`,
-      prisma.$queryRaw`SELECT DATE_FORMAT(`date`, '%Y-%m-%d') AS day,
+      prisma.$queryRaw`SELECT DATE_FORMAT(date, '%Y-%m-%d') AS day,
           COUNT(*) AS transactions,
           COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS income,
           COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense
         FROM Transaction
-        WHERE `date` >= ${from}
-        GROUP BY DATE_FORMAT(`date`, '%Y-%m-%d')`
+        WHERE date >= ${from}
+        GROUP BY DATE_FORMAT(date, '%Y-%m-%d')`
     ]);
 
     const buckets = new Map();
