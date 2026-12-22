@@ -19,7 +19,12 @@ export default function Settings() {
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [twoFactorAction, setTwoFactorAction] = useState('');
   const [code, setCode] = useState('');
-  const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '' });
+  const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [showAllActivity, setShowAllActivity] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -55,13 +60,16 @@ export default function Settings() {
     setSettings(value);
     applyTheme(value.theme);
   };
-  const saveSettings = () => save(async () => { const { data } = await api.put('/settings', settings); setSettings((current) => ({ ...current, ...data })); applyTheme(data.theme || settings.theme); }, 'Đã lưu cài đặt');
+  const saveSettings = async () => { setSavingSettings(true); await save(async () => { const { data } = await api.put('/settings', settings); setSettings((current) => ({ ...current, ...data })); applyTheme(data.theme || settings.theme); }, 'Đã lưu cài đặt'); setSavingSettings(false); };
   const updateProfile = async (event) => {
     event.preventDefault();
+    if (profile.name.trim().length < 2) { setError('Họ tên phải có ít nhất 2 ký tự'); return; }
+    setSavingProfile(true);
     await save(async () => {
       const { data } = await api.put('/auth/me', profile);
       updateUser(data);
     }, 'Đã cập nhật hồ sơ');
+    setSavingProfile(false);
   };
   const uploadAvatar = async (event) => {
     const file = event.target.files?.[0];
@@ -91,13 +99,17 @@ export default function Settings() {
   };
   const changePassword = async (event) => {
     event.preventDefault();
+    if (passwords.newPassword !== passwords.confirmPassword) { setError('Mật khẩu xác nhận không khớp'); return; }
+    if (passwords.newPassword.length < 8) { setError('Mật khẩu mới cần ít nhất 8 ký tự'); return; }
+    setChangingPassword(true);
     await save(async () => {
       await api.put('/auth/password', passwords);
-      setPasswords({ currentPassword: '', newPassword: '' });
+      setPasswords({ currentPassword: '', newPassword: '', confirmPassword: '' });
       await loadSessions();
       await loadSecurityActivity();
       await loadSecurityRisk();
     }, 'Đã đổi mật khẩu');
+    setChangingPassword(false);
   };
   const revokeSession = (id) => {
     if (!window.confirm('Đăng xuất thiết bị này? Thiết bị sẽ cần đăng nhập lại.')) return;
@@ -141,21 +153,26 @@ export default function Settings() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl">
-      <h1 className="text-2xl font-bold">Hồ sơ & cài đặt</h1>
+    <div className="mx-auto max-w-5xl space-y-5 pb-10">
+      <header className="rounded-3xl bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-700 p-6 text-white shadow-lg sm:p-8">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-100">Tài khoản SafeSpend</p>
+        <h1 className="mt-2 text-3xl font-bold tracking-tight">Hồ sơ & cài đặt</h1>
+        <p className="mt-2 max-w-2xl text-sm text-emerald-50">Quản lý thông tin cá nhân, trải nghiệm ứng dụng và bảo vệ tài khoản của bạn.</p>
+        <div className="mt-5 flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-white/15 px-3 py-1.5">{user?.emailVerifiedAt ? "✓ Email đã xác thực" : "! Email chưa xác thực"}</span><span className="rounded-full bg-white/15 px-3 py-1.5">{user?.twoFactorEnabled ? "2FA đang bật" : "2FA đang tắt"}</span><span className="rounded-full bg-white/15 px-3 py-1.5">{sessions.length} phiên đăng nhập</span></div>
+      </header>
       {(message || error) && <p role="status" className={`mt-4 rounded-xl p-3 text-sm ${error ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{error || message}</p>}
-      <section className="card mt-5">
+      <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h2 className="font-bold">Thông tin cá nhân</h2>
         <div className="mt-4 flex flex-wrap items-center gap-4">
           {avatarUrl ? <img src={avatarUrl} alt="Ảnh đại diện" className="h-16 w-16 rounded-full object-cover"/> : <div className="grid h-16 w-16 place-items-center rounded-full bg-emerald-100 text-xl font-bold text-emerald-700">{user?.name?.slice(0, 1)}</div>}
           <label className="btn-secondary cursor-pointer">Đổi ảnh<input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={uploadAvatar}/></label>
           <div className="text-sm text-slate-500">{user?.email}<div className="mt-1">{user?.emailVerifiedAt ? 'Email đã xác thực' : 'Email chưa xác thực'}</div></div>
         </div>
-        <form onSubmit={updateProfile} className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">Họ và tên<input className="input mt-1 w-full" value={profile.name} onChange={(event) => setProfile((current) => ({ ...current, name: event.target.value }))} minLength={2} maxLength={100} required/></label><label className="text-sm">Số điện thoại<input className="input mt-1 w-full" type="tel" inputMode="tel" autoComplete="tel" placeholder="0912345678 hoặc +84912345678" value={profile.phoneNumber} onChange={(event) => setProfile((current) => ({ ...current, phoneNumber: event.target.value }))} maxLength={20} pattern="(?:\+84|0)(?:3|5|7|8|9)[0-9]{8}" title="Nhập số điện thoại Việt Nam gồm 10 số hoặc bắt đầu bằng +84"/></label><button className="btn-primary sm:col-span-2 sm:justify-self-start">Lưu thông tin</button></form>
+        <form onSubmit={updateProfile} className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">Họ và tên<input className="input mt-1 w-full" value={profile.name} onChange={(event) => setProfile((current) => ({ ...current, name: event.target.value }))} minLength={2} maxLength={100} required/></label><label className="text-sm">Số điện thoại<input className="input mt-1 w-full" type="tel" inputMode="tel" autoComplete="tel" placeholder="0912345678 hoặc +84912345678" value={profile.phoneNumber} onChange={(event) => setProfile((current) => ({ ...current, phoneNumber: event.target.value }))} maxLength={20} pattern="(?:\+84|0)(?:3|5|7|8|9)[0-9]{8}" title="Nhập số điện thoại Việt Nam gồm 10 số hoặc bắt đầu bằng +84"/></label><button disabled={savingProfile} className="btn-primary sm:col-span-2 sm:justify-self-start disabled:opacity-60">{savingProfile ? "Đang lưu…" : "Lưu thông tin"}</button></form>
         {!user?.emailVerifiedAt && <div className="mt-4 flex flex-wrap gap-2"><button onClick={sendOtp} className="btn-secondary">Gửi OTP email</button><form onSubmit={verifyEmail} className="flex gap-2"><input className="input max-w-40" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="Mã 6 số" value={code} onChange={(event) => setCode(event.target.value)} required/><button className="btn-primary">Xác thực</button></form></div>}
       </section>
 
-      <section className="card mt-5">
+      <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h2 className="font-bold">Tùy chỉnh ứng dụng</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className="text-sm">Giao diện<select className="input mt-1" value={settings.theme} onChange={(event) => changeSettings({ ...settings, theme: event.target.value })}><option value="light">Sáng</option><option value="dark">Tối</option><option value="system">Theo hệ thống</option></select></label>
@@ -164,24 +181,26 @@ export default function Settings() {
           <label className="text-sm">Định dạng ngày<select className="input mt-1" value={settings.dateFormat} onChange={(event) => changeSettings({ ...settings, dateFormat: event.target.value })}>{['dd/MM/yyyy','MM/dd/yyyy','yyyy-MM-dd'].map((format) => <option key={format}>{format}</option>)}</select></label>
         </div>
         <div className="mt-4 flex flex-wrap gap-4">{Object.entries(settings.notificationPreferences).map(([kind, enabled]) => <label key={kind} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(event) => changeSettings({ ...settings, notificationPreferences: { ...settings.notificationPreferences, [kind]: event.target.checked } })}/>{{ budget: 'Ngân sách', goal: 'Mục tiêu tiết kiệm', debt: 'Khoản nợ', transaction: 'Giao dịch', recurring: 'Giao dịch định kỳ', system: 'Hệ thống', wallet: 'Số dư ví thấp', anomaly: 'Chi tiêu bất thường', weekly: 'Cảnh báo & tổng kết tuần', daily: 'Nhắc ghi chi tiêu hằng ngày (tùy chọn)' }[kind] || kind}</label>)}</div>
-        <button onClick={saveSettings} className="btn-primary mt-5">Lưu cài đặt</button>
+        <button disabled={savingSettings} onClick={saveSettings} className="btn-primary mt-5 disabled:opacity-60">{savingSettings ? "Đang lưu…" : "Lưu cài đặt"}</button>
       </section>
 
-      <section className="card mt-5">
+      <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <div className="flex items-center justify-between gap-3"><div><h2 className="font-bold">Xác thực hai bước qua email</h2><p className="mt-1 text-xs text-slate-500">Khi bật, mỗi lần đăng nhập cần thêm mã OTP gửi tới email.</p></div><span className={user?.twoFactorEnabled ? 'rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700' : 'rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600'}>{user?.twoFactorEnabled ? 'Đang bật' : 'Đang tắt'}</span></div>
         {!twoFactorAction ? <div className="mt-4 flex flex-wrap items-end gap-2"><label className="min-w-52 flex-1 text-sm">Mật khẩu hiện tại<input className="input mt-1" type="password" value={twoFactorPassword} onChange={(event) => setTwoFactorPassword(event.target.value)} placeholder="Nhập mật khẩu để xác nhận"/></label><button className="btn-primary" disabled={!twoFactorPassword} onClick={() => requestTwoFactorChange(user?.twoFactorEnabled ? 'disable' : 'enable')}>{user?.twoFactorEnabled ? 'Tắt xác thực 2 bước' : 'Bật xác thực 2 bước'}</button></div> : <form onSubmit={verifyTwoFactorChange} className="mt-4 flex flex-wrap gap-2"><input className="input max-w-44" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="Mã OTP 6 số" value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value)} required/><button className="btn-primary">Xác nhận {twoFactorAction === 'enable' ? 'bật' : 'tắt'}</button><button type="button" className="btn-secondary" onClick={() => setTwoFactorAction('')}>Hủy</button></form>}
       </section>
 
-      <section className="card mt-5">
+      <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h2 className="font-bold">Đổi mật khẩu</h2>
         <form onSubmit={changePassword} className="mt-4 grid gap-3 sm:grid-cols-2">
-          <input className="input" type="password" placeholder="Mật khẩu hiện tại" value={passwords.currentPassword} onChange={(event) => setPasswords({ ...passwords, currentPassword: event.target.value })} required/>
-          <input className="input" type="password" minLength={8} maxLength={128} placeholder="Mật khẩu mới (ít nhất 8 ký tự)" value={passwords.newPassword} onChange={(event) => setPasswords({ ...passwords, newPassword: event.target.value })} required/>
-          <button className="btn-primary sm:col-span-2 sm:justify-self-start">Đổi mật khẩu</button>
+          <input className="input" type={showPasswords ? "text" : "password"} autoComplete="current-password" placeholder="Mật khẩu hiện tại" value={passwords.currentPassword} onChange={(event) => setPasswords({ ...passwords, currentPassword: event.target.value })} required/>
+          <input className="input" type={showPasswords ? "text" : "password"} autoComplete="new-password" minLength={8} maxLength={128} placeholder="Mật khẩu mới (ít nhất 8 ký tự)" value={passwords.newPassword} onChange={(event) => setPasswords({ ...passwords, newPassword: event.target.value })} required/>
+          <input className="input" type={showPasswords ? "text" : "password"} autoComplete="new-password" placeholder="Xác nhận mật khẩu mới" value={passwords.confirmPassword} onChange={(event) => setPasswords({ ...passwords, confirmPassword: event.target.value })} required/>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500"><label className="flex items-center gap-2"><input type="checkbox" checked={showPasswords} onChange={(event) => setShowPasswords(event.target.checked)}/> Hiện mật khẩu</label><span className={passwords.newPassword.length >= 8 ? "text-emerald-600" : ""}>Độ dài: {passwords.newPassword.length}/8</span>{passwords.confirmPassword && <span className={passwords.confirmPassword === passwords.newPassword ? "text-emerald-600" : "text-red-600"}>{passwords.confirmPassword === passwords.newPassword ? "Mật khẩu khớp" : "Chưa khớp"}</span>}</div>
+          <button disabled={changingPassword} className="btn-primary sm:col-span-2 sm:justify-self-start disabled:opacity-60">{changingPassword ? "Đang cập nhật…" : "Đổi mật khẩu"}</button>
         </form>
       </section>
 
-      <section className="card mt-5">
+      <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="font-bold">Trung tâm bảo mật · Thiết bị đăng nhập</h2><p className="mt-1 text-xs text-slate-500">{sessions.length} phiên đang hoạt động · Phiên hiện tại được giữ khi đăng xuất thiết bị khác.</p></div>
           {sessions.some((session) => !session.current) && <button onClick={revokeOtherSessions} className="btn-secondary">Đăng xuất thiết bị khác</button>}
@@ -197,7 +216,7 @@ export default function Settings() {
         {!sessions.length && <p className="py-3 text-sm text-slate-500">Không có phiên đăng nhập đang hoạt động.</p>}</div>
       </section>
 
-      <section className="card mt-5">
+      <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold">Hoạt động bảo mật gần đây</h2>
           <button onClick={() => save(async () => { await Promise.all([loadSecurityActivity(), loadSecurityRisk()]); }, 'Đã cập nhật hoạt động bảo mật')} className="btn-secondary">Làm mới</button>
@@ -211,7 +230,7 @@ export default function Settings() {
           <p className="mt-1 text-[11px] text-slate-500">Phân tích giờ dùng UTC và cần tối thiểu 5 lần đăng nhập trước; không tự khóa tài khoản.</p>
         </div>}
         <div className="mt-3 divide-y">
-          {securityActivity.length ? securityActivity.map((event) => <div key={event.id} className="py-3 text-sm">
+          {securityActivity.length ? securityActivity.slice(0, showAllActivity ? securityActivity.length : 5).map((event) => <div key={event.id} className="py-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <span className={event.newDevice || event.newIp || event.failed || event.action?.includes('password') ? 'font-semibold text-amber-700' : 'font-medium'}>{event.failed ? 'Đăng nhập thất bại' : event.newDevice ? 'Đăng nhập từ thiết bị mới' : event.newIp ? 'Đăng nhập từ IP mới' : event.unusualLoginTime ? 'Đăng nhập vào khung giờ bất thường' : event.action === 'security.password_changed' ? 'Đã đổi mật khẩu' : event.action === 'security.password_reset' ? 'Đã đặt lại mật khẩu' : event.action === 'security.profile_name_changed' ? 'Đã thay đổi tên hồ sơ' : event.action === 'security.session_revoked' ? 'Đã thu hồi phiên đăng nhập' : event.action === 'security.sessions_revoked_others' ? 'Đã đăng xuất thiết bị khác' : event.action === 'security.two_factor_enabled' ? 'Đã bật xác thực hai bước' : event.action === 'security.two_factor_disabled' ? 'Đã tắt xác thực hai bước' : 'Đăng nhập tài khoản'}</span>
               {event.current && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">Phiên hiện tại</span>}
@@ -219,6 +238,7 @@ export default function Settings() {
             <p className="mt-1 text-xs text-slate-500">{new Date(event.createdAt).toLocaleString('vi-VN')} · IP: {event.ipAddress || 'Không xác định'}</p>
             <p className="mt-1 break-words text-xs text-slate-400">{event.userAgent || 'Không có thông tin trình duyệt'}</p>
           </div>) : <p className="py-3 text-sm text-slate-500">Chưa có hoạt động bảo mật được ghi nhận.</p>}
+          {securityActivity.length > 5 && <button className="mt-3 text-sm font-semibold text-emerald-700 hover:underline" onClick={() => setShowAllActivity((value) => !value)}>{showAllActivity ? "Thu gọn" : `Xem tất cả (${securityActivity.length})`}</button>}
         </div>
       </section>
 
