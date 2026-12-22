@@ -46,6 +46,7 @@ app.use(cors({
   }
 }));
 app.use(express.json({ limit: '1mb' }));
+app.use(runtimeMetricsMiddleware);
 
 app.get('/api/health', async (_req, res, next) => {
   try {
