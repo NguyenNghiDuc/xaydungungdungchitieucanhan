@@ -6,6 +6,16 @@ import { getRuntimeMetrics } from '../services/runtime-metrics.service.js';
 import { ollamaModelStatus } from '../services/ollama.service.js';
 
 const router = Router();
+function buildAdminDateFilter(from, to, rawTo) {
+  const dateOnly = typeof rawTo === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(rawTo);
+  const inclusiveTo = to && dateOnly
+    ? new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate(), 23, 59, 59, 999))
+    : to;
+  return from || inclusiveTo
+    ? { date: { ...(from ? { gte: from } : {}), ...(inclusiveTo ? { lte: inclusiveTo } : {}) } }
+    : {};
+}
+
 
 router.get('/dashboard/timeseries', async (req, res, next) => {
   try {
@@ -343,7 +353,7 @@ router.get('/budgets', async (req, res, next) => {
 router.get('/reports', async (req, res, next) => {
   try {
     const q = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() }).refine(v => !v.from || !v.to || v.from <= v.to, { message: 'Khoảng ngày không hợp lệ' }).parse(req.query);
-    const where = { ...(q.from || q.to ? { date: { ...(q.from ? { gte: q.from } : {}), ...(q.to ? { lte: q.to } : {}) } } : {}) };
+    const where = buildAdminDateFilter(q.from, q.to, req.query.to);
     const [users, transactions, wallets, budgets, totals] = await Promise.all([
       prisma.user.count(), prisma.transaction.count({ where }), prisma.wallet.count(), prisma.budget.count(),
       prisma.transaction.groupBy({ by: ['type'], where, _sum: { amount: true }, _count: { _all: true } })
@@ -355,7 +365,7 @@ router.get('/reports', async (req, res, next) => {
 router.get('/reports/export.csv', async (req, res, next) => {
   try {
     const q = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() }).refine(v => !v.from || !v.to || v.from <= v.to, { message: 'Khoảng ngày không hợp lệ' }).parse(req.query);
-    const where = q.from || q.to ? { date: { ...(q.from ? { gte: q.from } : {}), ...(q.to ? { lte: q.to } : {}) } } : {};
+    const where = buildAdminDateFilter(q.from, q.to, req.query.to);
     const rows = await prisma.transaction.findMany({
       where, include: { user: { select: { email: true, name: true } }, wallet: { select: { name: true, currency: true } }, category: { select: { name: true } } },
       orderBy: { date: 'desc' }, take: 50000
