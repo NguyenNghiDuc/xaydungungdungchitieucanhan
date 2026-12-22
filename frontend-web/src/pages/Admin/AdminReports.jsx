@@ -66,7 +66,11 @@ export default function AdminReports() {
       anchor.remove();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setError(err.response?.data?.message || 'Không thể xuất CSV.');
+      if (err.response?.status === 413) {
+        setError('Báo cáo có hơn 50.000 giao dịch. Hãy chọn khoảng ngày hẹp hơn để xuất đầy đủ dữ liệu.');
+      } else {
+        setError(err.response?.data?.message || 'Không thể xuất CSV.');
+      }
     } finally {
       setExporting(false);
     }
