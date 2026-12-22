@@ -1,6 +1,7 @@
 import { useEffect,useState } from 'react';
 import { Plus,Users } from 'lucide-react';
 import { api } from '../services/api';
+import '../styles/ExpenseGroups.css';
 const money=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(v||0);
 export default function ExpenseGroups(){
  const [groups,setGroups]=useState([]),[name,setName]=useState(''),[members,setMembers]=useState(''),[selected,setSelected]=useState(''),[expense,setExpense]=useState({title:'',amount:'',paidById:'',shares:{}}),[error,setError]=useState('');
