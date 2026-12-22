@@ -747,13 +747,68 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
 
   const aiStatus = await request('/ai/status', { token: tokenA });
   assert.equal(aiStatus.response.status, 200);
-  const chat = await request('/ai/chat', { token: tokenA, method: 'POST', body: { message: 'Tóm tắt chi tiêu' } });
+  assert.equal(typeof aiStatus.data.available, 'boolean');
+  assert.equal(typeof aiStatus.data.state, 'string');
+
+  const unauthenticatedAiStatus = await request('/ai/status');
+  assert.equal(unauthenticatedAiStatus.response.status, 401);
+  const emptyAiChat = await request('/ai/chat', { token: tokenA, method: 'POST', body: { message: '   ' } });
+  assert.equal(emptyAiChat.response.status, 400);
+  const oversizedAiChat = await request('/ai/chat', {
+    token: tokenA, method: 'POST', body: { message: 'x'.repeat(2001) }
+  });
+  assert.equal(oversizedAiChat.response.status, 400);
+
+  const aiConversation = await request('/ai/conversations', {
+    token: tokenA, method: 'POST', body: { title: 'AI chat integration' }
+  });
+  assert.equal(aiConversation.response.status, 201);
+  const foreignChatAttempt = await request('/ai/chat', {
+    token: tokenB, method: 'POST',
+    body: { message: 'Không được truy cập hội thoại của người khác', conversationId: aiConversation.data.id }
+  });
+  assert.equal(foreignChatAttempt.response.status, 404);
+
+  const chat = await request('/ai/chat', {
+    token: tokenA, method: 'POST',
+    body: { message: 'Tóm tắt chi tiêu', conversationId: aiConversation.data.id }
+  });
   if (!aiStatus.data.available) {
-    assert.equal(chat.response.status, 503);
-    assert.equal(chat.data.code, 'OLLAMA_UNAVAILABLE');
+    assert.ok([503, 504].includes(chat.response.status));
+    assert.match(chat.data.code || '', /^OLLAMA_/);
+    const persistedAfterUnavailable = await request(`/ai/conversations/${aiConversation.data.id}`, { token: tokenA });
+    assert.equal(persistedAfterUnavailable.response.status, 200);
+    assert.equal(persistedAfterUnavailable.data.messages.length, 0);
   } else {
     assert.equal(chat.response.status, 200);
+    assert.equal(chat.data.source, 'ollama');
+    assert.equal(typeof chat.data.reply, 'string');
+    assert.ok(chat.data.reply.trim().length > 0);
+    assert.equal(chat.data.conversationId, aiConversation.data.id);
+    const persistedChat = await request(`/ai/conversations/${aiConversation.data.id}`, { token: tokenA });
+    assert.equal(persistedChat.response.status, 200);
+    assert.deepEqual(persistedChat.data.messages.map((item) => item.role), ['user', 'assistant']);
+    assert.equal(persistedChat.data.messages[0].content, 'Tóm tắt chi tiêu');
   }
+
+  // A failed first request must not create a dangling, empty conversation.
+  const beforeFailedFirstChat = await prisma.aiConversation.count({ where: { userId: userAId } });
+  const firstChat = await request('/ai/chat', {
+    token: tokenA, method: 'POST', body: { message: 'Kiểm tra kết nối AI lần đầu' }
+  });
+  if (!aiStatus.data.available) {
+    assert.ok([503, 504].includes(firstChat.response.status));
+    const afterFailedFirstChat = await prisma.aiConversation.count({ where: { userId: userAId } });
+    assert.equal(afterFailedFirstChat, beforeFailedFirstChat);
+  } else {
+    assert.equal(firstChat.response.status, 200);
+    assert.ok(firstChat.data.conversationId);
+  }
+
+  const deletedAiConversation = await request(`/ai/conversations/${aiConversation.data.id}`, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(deletedAiConversation.response.status, 204);
 
   const transferWallet = await request('/wallets', {
     token: tokenA,
