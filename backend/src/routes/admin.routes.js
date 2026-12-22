@@ -88,7 +88,7 @@ router.get('/users/:id', async (req, res, next) => {
     const user = await prisma.user.findUnique({
       where: { id: req.params.id },
       select: {
-        id: true, name: true, email: true, role: true, status: true, emailVerifiedAt: true, createdAt: true, updatedAt: true,
+        id: true, name: true, email: true, phoneNumber: true, role: true, status: true, emailVerifiedAt: true, twoFactorEnabled: true, createdAt: true, updatedAt: true,
         _count: { select: { transactions: true, wallets: true, budgets: true, savingGoals: true, debts: true, sessions: true } },
         sessions: { select: { id: true, userAgent: true, ipAddress: true, createdAt: true, expiresAt: true, revokedAt: true }, orderBy: { createdAt: 'desc' }, take: 10 }
       }
