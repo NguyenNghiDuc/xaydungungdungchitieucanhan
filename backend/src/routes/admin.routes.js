@@ -329,6 +329,39 @@ router.get('/monitoring', async (_req, res, next) => {
     res.json({ generatedAt: now, users, activeUsers, lockedUsers, activeSessions, expiredSessions, transactions, wallets, openDebts, pendingRiskAlerts, latestActivity: serialize(latestActivity) });
   } catch (error) { next(error); }
 });
+router.get('/notifications', async (req, res, next) => {
+  try {
+    const q = z.object({
+      search: z.string().trim().max(100).optional(),
+      page: z.coerce.number().int().min(1).default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(20)
+    }).parse(req.query);
+    const where = q.search ? { OR: [{ title: { contains: q.search } }, { body: { contains: q.search } }] } : {};
+    const grouped = await prisma.notification.groupBy({
+      by: ['title', 'body', 'createdAt'],
+      where: { kind: 'system', ...where },
+      _count: { _all: true },
+      _min: { id: true },
+      orderBy: { createdAt: 'desc' },
+      skip: (q.page - 1) * q.limit,
+      take: q.limit
+    });
+    const totalGroups = await prisma.notification.groupBy({
+      by: ['title', 'body', 'createdAt'],
+      where: { kind: 'system', ...where },
+      _count: { _all: true }
+    });
+    const items = await Promise.all(grouped.map(async (g) => {
+      const [read, unread] = await Promise.all([
+        prisma.notification.count({ where: { kind: 'system', title: g.title, body: g.body, createdAt: g.createdAt, readAt: { not: null } } }),
+        prisma.notification.count({ where: { kind: 'system', title: g.title, body: g.body, createdAt: g.createdAt, readAt: null } })
+      ]);
+      return { id: g._min.id, title: g.title, body: g.body, createdAt: g.createdAt, recipients: g._count._all, read, unread };
+    }));
+    res.json({ items, page: q.page, limit: q.limit, total: totalGroups.length, totalPages: Math.ceil(totalGroups.length / q.limit) });
+  } catch (error) { next(error); }
+});
+
 router.get('/roles', async (_req, res, next) => {
   try {
     const [users, admins, activeAdmins] = await Promise.all([
