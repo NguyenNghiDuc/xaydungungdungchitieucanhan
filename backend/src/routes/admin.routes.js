@@ -350,6 +350,27 @@ router.get('/reports', async (req, res, next) => {
     res.json({ users, transactions, wallets, budgets, income: byType.income || { amount: 0, count: 0 }, expense: byType.expense || { amount: 0, count: 0 }, net: Number(byType.income?.amount || 0) - Number(byType.expense?.amount || 0), from: q.from || null, to: q.to || null });
   } catch (error) { next(error); }
 });
+router.get('/reports/export.csv', async (req, res, next) => {
+  try {
+    const q = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() }).refine(v => !v.from || !v.to || v.from <= v.to, { message: 'Khoảng ngày không hợp lệ' }).parse(req.query);
+    const where = q.from || q.to ? { date: { ...(q.from ? { gte: q.from } : {}), ...(q.to ? { lte: q.to } : {}) } } : {};
+    const rows = await prisma.transaction.findMany({
+      where, include: { user: { select: { email: true, name: true } }, wallet: { select: { name: true, currency: true } }, category: { select: { name: true } } },
+      orderBy: { date: 'desc' }, take: 50000
+    });
+    const cell = (value) => '"' + String(value ?? '').replace(/"/g, '""').replace(/[\r\n]+/g, ' ') + '"';
+    const lines = [
+      ['Date', 'User', 'Email', 'Type', 'Amount', 'Currency', 'Wallet', 'Category', 'Merchant', 'Note'].join(','),
+      ...rows.map(x => [x.date?.toISOString?.() || x.date, x.user?.name, x.user?.email, x.type, x.amount, x.wallet?.currency || 'VND', x.wallet?.name, x.category?.name, x.merchant, x.note].map(cell).join(','))
+    ];
+    const csv = '\uFEFF' + lines.join('\r\n');
+    await prisma.auditLog.create({ data: { actorUserId: req.userId, action: 'admin.report.export', targetType: 'Transaction', metadata: { rows: rows.length, from: q.from || null, to: q.to || null, format: 'csv' } } });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="safespend-admin-transactions.csv"');
+    res.send(csv);
+  } catch (error) { next(error); }
+});
+
 router.get('/monitoring', async (_req, res, next) => {
   try {
     const now = new Date();
