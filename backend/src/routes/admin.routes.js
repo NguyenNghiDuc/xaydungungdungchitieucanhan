@@ -459,4 +459,40 @@ router.get('/roles', async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
+
+router.get('/settings/history', async (req, res, next) => {
+  try {
+    const q = z.object({
+      page: z.coerce.number().int().min(1).default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(20),
+      search: z.string().trim().max(100).optional()
+    }).parse(req.query);
+    const where = {
+      OR: [
+        { targetType: 'SystemSetting' },
+        { targetType: 'DefaultCategory' }
+      ],
+      ...(q.search ? { AND: [{ OR: [
+        { action: { contains: q.search } },
+        { targetId: { contains: q.search } },
+        { actor: { is: { OR: [
+          { name: { contains: q.search } },
+          { email: { contains: q.search } }
+        ] } } }
+      ] }] } : {})
+    };
+    const [items, total] = await Promise.all([
+      prisma.auditLog.findMany({
+        where,
+        include: { actor: { select: { id: true, name: true, email: true } } },
+        orderBy: { createdAt: 'desc' },
+        skip: (q.page - 1) * q.limit,
+        take: q.limit
+      }),
+      prisma.auditLog.count({ where })
+    ]);
+    res.json({ items: serialize(items), page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) });
+  } catch (error) { next(error); }
+});
+
 export default router;
