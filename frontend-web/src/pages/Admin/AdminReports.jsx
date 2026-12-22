@@ -87,7 +87,7 @@ export default function AdminReports() {
       <div className="admin-reports-heading">
         <div>
           <h1>Báo cáo quản trị</h1>
-          <p>Tổng hợp dữ liệu toàn hệ thống theo khoảng ngày.</p>
+          <p>Người dùng, ví và ngân sách là tổng hiện tại của hệ thống; số giao dịch, thu nhập và chi tiêu được tính theo khoảng ngày đã chọn.</p>
         </div>
       </div>
       <div className="admin-panel admin-reports-filters">
