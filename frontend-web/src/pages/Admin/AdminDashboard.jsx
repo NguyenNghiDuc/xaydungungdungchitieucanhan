@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../services/api';
 import '../../styles/Admin/AdminDashboard.css';
 
@@ -30,8 +30,10 @@ export default function AdminDashboard() {
   const [error, setError] = useState('');
   const [seriesError, setSeriesError] = useState('');
   const [busy, setBusy] = useState(true);
+  const requestId = useRef(0);
 
   async function load() {
+    const currentRequestId = ++requestId.current;
     setBusy(true);
     setError('');
     setSeriesError('');
@@ -40,6 +42,8 @@ export default function AdminDashboard() {
       api.get('/admin/dashboard'),
       api.get('/admin/dashboard/timeseries', { params: { days } })
     ]);
+
+    if (currentRequestId !== requestId.current) return;
 
     if (dashboardResult.status === 'fulfilled') {
       setDashboard(dashboardResult.value.data);
@@ -62,6 +66,7 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     load();
+    return () => { requestId.current += 1; };
   }, [days]);
 
   return (
