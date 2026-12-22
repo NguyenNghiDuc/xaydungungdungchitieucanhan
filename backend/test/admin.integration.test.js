@@ -144,10 +144,15 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(typeof monitoring.data.runtime.api.errorRatePercent, 'number');
   assert.ok(Array.isArray(monitoring.data.alerts));
   assert.ok(monitoring.data.alerts.every((alert) => ['warning', 'critical'].includes(alert.severity) && typeof alert.code === 'string'));
+  const csvWallet = await prisma.wallet.create({ data: { userId: adminA, name: 'CSV security test wallet', type: 'cash', balance: 0, currency: 'VND' } });
+  await prisma.transaction.create({ data: { userId: adminA, walletId: csvWallet.id, type: 'expense', amount: 12, note: '=1+1', merchant: '@SUM(1,1)' } });
   const csvResponse = await fetch(api + '/admin/reports/export.csv', { headers: { Authorization: 'Bearer ' + tokenA } });
   assert.equal(csvResponse.status, 200);
   assert.ok((csvResponse.headers.get('content-type') || '').includes('text/csv'));
-  assert.match(await csvResponse.text(), /Date,User,Email,Type,Amount/);
+  const csvText = await csvResponse.text();
+  assert.match(csvText, /Date,User,Email,Type,Amount/);
+  assert.ok(csvText.includes("'=1+1"), 'CSV should neutralize formula-like notes');
+  assert.ok(csvText.includes("'@SUM(1,1)"), 'CSV should neutralize formula-like merchant values');
 
 
   const audit = await request('/admin/audit-logs?limit=100', { token: tokenA });
