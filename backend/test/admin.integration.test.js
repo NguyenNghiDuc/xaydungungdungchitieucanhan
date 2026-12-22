@@ -128,6 +128,10 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   const missingSession = await request('/admin/sessions/non-existent-session-id/revoke', { token: tokenA, method: 'POST' });
   assert.equal(missingSession.response.status, 404);
 
+  // The earlier session-revocation checks revoke the relogin token; use a fresh
+  // session here so this assertion tests role demotion rather than revocation.
+  const roleCheckLogin = await request('/auth/login', { method: 'POST', body: { email: emails[2], password } });
+  assert.equal(roleCheckLogin.response.status, 200);
   assert.equal((await request(`/admin/users/${normalUser}/role`, { token: tokenA, method: 'PATCH', body: { role: 'admin' } })).response.status, 200);
   const promotedFilter = await request('/admin/users?search=' + encodeURIComponent(emails[2]) + '&role=admin&status=active', { token: tokenA });
   assert.equal(promotedFilter.response.status, 200);
@@ -135,8 +139,8 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(promotedFilter.data.items[0].id, normalUser);
   assert.equal((await request(`/admin/users/${normalUser}/role`, { token: tokenA, method: 'PATCH', body: { role: 'user' } })).response.status, 200);
   // Authorization must use the current database role, not a stale JWT claim or frontend state.
-  assert.equal((await request('/admin/dashboard', { token: relogin.data.token })).response.status, 403);
-  assert.equal((await request('/dashboard', { token: relogin.data.token })).response.status, 200);
+  assert.equal((await request('/admin/dashboard', { token: roleCheckLogin.data.token })).response.status, 403);
+  assert.equal((await request('/dashboard', { token: roleCheckLogin.data.token })).response.status, 200);
 
   const categoryName = `Admin test ${suffix}`;
   const category = await request('/admin/default-categories', { token: tokenA, method: 'POST', body: { name: categoryName, type: 'expense', icon: 'test', color: '#123456' } });
