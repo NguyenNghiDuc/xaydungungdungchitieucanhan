@@ -1,6 +1,7 @@
 import { useEffect,useState } from 'react';
 import { Plus,Trash2 } from 'lucide-react';
 import { api } from '../services/api';
+import '../styles/Recurring.css';
 const money=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(v||0);
 const blank={walletId:'',categoryId:'',type:'expense',amount:'',note:'',frequency:'monthly',startAt:new Date().toISOString().slice(0,10)};
 export default function Recurring(){
