@@ -172,12 +172,28 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.deepEqual(searchedTransactions.data.items, []);
   assert.equal((await request('/admin/transactions?page=0', { token: tokenA })).response.status, 400);
   assert.equal((await request('/admin/transactions?limit=101', { token: tokenA })).response.status, 400);
-  for (const endpoint of ['/admin/wallets', '/admin/budgets']) {
-    const result = await request(endpoint, { token: tokenA });
-    assert.equal(result.response.status, 200, endpoint);
-    assert.ok(Array.isArray(result.data.items), endpoint);
-    assert.equal(typeof result.data.total, 'number', endpoint);
-  }
+  const walletSearch = await request('/admin/wallets?search=' + encodeURIComponent(emails[2]), { token: tokenA });
+  assert.equal(walletSearch.response.status, 200);
+  assert.equal(walletSearch.data.total, 1);
+  assert.equal(walletSearch.data.items.length, 1);
+  assert.equal(walletSearch.data.items[0].user.email, emails[2]);
+  assert.equal(walletSearch.data.items[0].name, 'Ví chính');
+  assert.equal(Number(walletSearch.data.items[0].balance), 0);
+  const walletPage = await request('/admin/wallets?search=' + encodeURIComponent(emails[2]) + '&page=1&limit=1', { token: tokenA });
+  assert.equal(walletPage.response.status, 200);
+  assert.equal(walletPage.data.page, 1);
+  assert.equal(walletPage.data.limit, 1);
+  assert.equal(walletPage.data.totalPages, 1);
+  assert.equal((await request('/admin/wallets?page=0', { token: tokenA })).response.status, 400);
+  assert.equal((await request('/admin/wallets?limit=101', { token: tokenA })).response.status, 400);
+  const walletNoMatch = await request('/admin/wallets?search=' + encodeURIComponent('no-match-' + suffix), { token: tokenA });
+  assert.equal(walletNoMatch.response.status, 200);
+  assert.equal(walletNoMatch.data.total, 0);
+  assert.deepEqual(walletNoMatch.data.items, []);
+  const budgetList = await request('/admin/budgets', { token: tokenA });
+  assert.equal(budgetList.response.status, 200);
+  assert.ok(Array.isArray(budgetList.data.items));
+  assert.equal(typeof budgetList.data.total, 'number');
   const adminReports = await request('/admin/reports', { token: tokenA });
   assert.equal(adminReports.response.status, 200);
   assert.equal(typeof adminReports.data.transactions, 'number');
