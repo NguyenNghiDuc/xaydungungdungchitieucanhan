@@ -78,6 +78,10 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   const locked = await request(`/admin/users/${normalUser}/status`, { token: tokenA, method: 'PATCH', body: { status: 'locked' } });
   assert.equal(locked.response.status, 200);
   assert.equal(locked.data.status, 'locked');
+  const lockedFilter = await request('/admin/users?search=' + encodeURIComponent(emails[2]) + '&status=locked&role=user', { token: tokenA });
+  assert.equal(lockedFilter.response.status, 200);
+  assert.equal(lockedFilter.data.total, 1);
+  assert.equal(lockedFilter.data.items[0].status, 'locked');
   assert.equal(await prisma.authSession.count({ where: { userId: normalUser, revokedAt: null } }), 0);
   assert.equal((await request('/dashboard', { token: userToken })).response.status, 401);
   const unlocked = await request(`/admin/users/${normalUser}/status`, { token: tokenA, method: 'PATCH', body: { status: 'active' } });
@@ -94,6 +98,10 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.ok(await prisma.authSession.findFirst({ where: { id: activeSession.id, revokedAt: { not: null } } }));
 
   assert.equal((await request(`/admin/users/${normalUser}/role`, { token: tokenA, method: 'PATCH', body: { role: 'admin' } })).response.status, 200);
+  const promotedFilter = await request('/admin/users?search=' + encodeURIComponent(emails[2]) + '&role=admin&status=active', { token: tokenA });
+  assert.equal(promotedFilter.response.status, 200);
+  assert.equal(promotedFilter.data.total, 1);
+  assert.equal(promotedFilter.data.items[0].id, normalUser);
   assert.equal((await request(`/admin/users/${normalUser}/role`, { token: tokenA, method: 'PATCH', body: { role: 'user' } })).response.status, 200);
 
   const categoryName = `Admin test ${suffix}`;
