@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Edit2, Plus, Trash2, WalletCards } from 'lucide-react';
 import { api } from '../services/api';
+import '../styles/Wallets.css';
 
 const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
 const emptyForm = { name: '', type: 'cash', balance: 0 };
