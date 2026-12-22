@@ -223,4 +223,120 @@ router.post('/notifications', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+
+
+// Read-only cross-account administration endpoints. Financial records are never
+// mutated from the admin console; account owners remain responsible for them.
+router.get('/sessions', async (req, res, next) => {
+  try {
+    const q = z.object({
+      search: z.string().trim().max(100).optional(),
+      status: z.enum(['active', 'revoked', 'expired']).optional(),
+      page: z.coerce.number().int().min(1).default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(20)
+    }).parse(req.query);
+    const now = new Date();
+    const where = {
+      ...(q.search ? { user: { is: { OR: [{ email: { contains: q.search } }, { name: { contains: q.search } }] } } } : {}),
+      ...(q.status === 'active' ? { revokedAt: null, expiresAt: { gt: now }, user: { ...(q.search ? { is: { OR: [{ email: { contains: q.search } }, { name: { contains: q.search } }] } } : {}), status: 'active' } } : {}),
+      ...(q.status === 'revoked' ? { revokedAt: { not: null } } : {}),
+      ...(q.status === 'expired' ? { revokedAt: null, expiresAt: { lte: now } } : {})
+    };
+    const [items, total] = await Promise.all([
+      prisma.authSession.findMany({ where, include: { user: { select: { id: true, name: true, email: true, status: true } } }, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.limit, take: q.limit }),
+      prisma.authSession.count({ where })
+    ]);
+    res.json({ items: serialize(items), page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) });
+  } catch (error) { next(error); }
+});
+
+router.post('/sessions/:id/revoke', async (req, res, next) => {
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const session = await tx.authSession.findUnique({ where: { id: req.params.id }, select: { id: true, userId: true, revokedAt: true } });
+      if (!session) return 'not-found';
+      if (session.revokedAt) return 'already-revoked';
+      await tx.authSession.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+      await tx.auditLog.create({ data: { actorUserId: req.userId, action: 'session.revoke', targetType: 'AuthSession', targetId: session.id, metadata: { userId: session.userId } } });
+      return 'revoked';
+    });
+    if (result === 'not-found') return res.status(404).json({ message: 'Phiên đăng nhập không tồn tại' });
+    res.json({ revoked: result === 'revoked' });
+  } catch (error) { next(error); }
+});
+
+const adminListQuery = z.object({
+  search: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20)
+});
+router.get('/transactions', async (req, res, next) => {
+  try {
+    const q = adminListQuery.parse(req.query);
+    const where = q.search ? { OR: [{ note: { contains: q.search } }, { merchant: { contains: q.search } }, { user: { is: { email: { contains: q.search } } } }] } : {};
+    const [items, total] = await Promise.all([
+      prisma.transaction.findMany({ where, include: { user: { select: { id: true, name: true, email: true } }, wallet: { select: { id: true, name: true, currency: true } }, category: { select: { id: true, name: true, type: true } } }, orderBy: { date: 'desc' }, skip: (q.page - 1) * q.limit, take: q.limit }),
+      prisma.transaction.count({ where })
+    ]);
+    res.json({ items: serialize(items), page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) });
+  } catch (error) { next(error); }
+});
+router.get('/wallets', async (req, res, next) => {
+  try {
+    const q = adminListQuery.parse(req.query);
+    const where = q.search ? { OR: [{ name: { contains: q.search } }, { user: { is: { email: { contains: q.search } } } }] } : {};
+    const [items, total] = await Promise.all([
+      prisma.wallet.findMany({ where, include: { user: { select: { id: true, name: true, email: true } }, _count: { select: { transactions: true } } }, orderBy: { updatedAt: 'desc' }, skip: (q.page - 1) * q.limit, take: q.limit }),
+      prisma.wallet.count({ where })
+    ]);
+    res.json({ items: serialize(items), page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) });
+  } catch (error) { next(error); }
+});
+router.get('/budgets', async (req, res, next) => {
+  try {
+    const q = adminListQuery.parse(req.query);
+    const where = q.search ? { OR: [{ category: { is: { name: { contains: q.search } } }, user: { is: { email: { contains: q.search } } }] } : {};
+    const [items, total] = await Promise.all([
+      prisma.budget.findMany({ where, include: { user: { select: { id: true, name: true, email: true } }, category: { select: { id: true, name: true, type: true } } }, orderBy: { startDate: 'desc' }, skip: (q.page - 1) * q.limit, take: q.limit }),
+      prisma.budget.count({ where })
+    ]);
+    res.json({ items: serialize(items), page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) });
+  } catch (error) { next(error); }
+});
+router.get('/reports', async (req, res, next) => {
+  try {
+    const q = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() }).refine(v => !v.from || !v.to || v.from <= v.to, { message: 'Khoảng ngày không hợp lệ' }).parse(req.query);
+    const where = { ...(q.from || q.to ? { date: { ...(q.from ? { gte: q.from } : {}), ...(q.to ? { lte: q.to } : {}) } } : {}) };
+    const [users, transactions, wallets, budgets, totals] = await Promise.all([
+      prisma.user.count(), prisma.transaction.count({ where }), prisma.wallet.count(), prisma.budget.count(),
+      prisma.transaction.groupBy({ by: ['type'], where, _sum: { amount: true }, _count: { _all: true } })
+    ]);
+    const byType = Object.fromEntries(totals.map(x => [x.type, { amount: Number(x._sum.amount || 0), count: x._count._all }]));
+    res.json({ users, transactions, wallets, budgets, income: byType.income || { amount: 0, count: 0 }, expense: byType.expense || { amount: 0, count: 0 }, net: Number(byType.income?.amount || 0) - Number(byType.expense?.amount || 0), from: q.from || null, to: q.to || null });
+  } catch (error) { next(error); }
+});
+router.get('/monitoring', async (_req, res, next) => {
+  try {
+    const now = new Date();
+    const [users, activeUsers, lockedUsers, activeSessions, expiredSessions, transactions, wallets, openDebts, pendingRiskAlerts, latestActivity] = await Promise.all([
+      prisma.user.count(), prisma.user.count({ where: { status: 'active' } }), prisma.user.count({ where: { status: 'locked' } }),
+      prisma.authSession.count({ where: { revokedAt: null, expiresAt: { gt: now }, user: { status: 'active' } } }),
+      prisma.authSession.count({ where: { revokedAt: null, expiresAt: { lte: now } } }),
+      prisma.transaction.count(), prisma.wallet.count(), prisma.debt.count({ where: { status: { in: ['open', 'overdue'] } } }),
+      prisma.riskAlert.count({ where: { status: 'pending' } }),
+      prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 10, include: { actor: { select: { name: true, email: true } } } })
+    ]);
+    res.json({ generatedAt: now, users, activeUsers, lockedUsers, activeSessions, expiredSessions, transactions, wallets, openDebts, pendingRiskAlerts, latestActivity: serialize(latestActivity) });
+  } catch (error) { next(error); }
+});
+router.get('/roles', async (_req, res, next) => {
+  try {
+    const [users, admins, activeAdmins] = await Promise.all([
+      prisma.user.count({ where: { role: 'user' } }), prisma.user.count({ where: { role: 'admin' } }),
+      prisma.user.count({ where: { role: 'admin', status: 'active' } })
+    ]);
+    res.json({ roles: [{ key: 'user', label: 'Người dùng', description: 'Quản lý dữ liệu tài chính cá nhân của chính tài khoản.', count: users }, { key: 'admin', label: 'Quản trị viên', description: 'Quản lý tài khoản, dữ liệu tổng hợp và cấu hình hệ thống.', count: admins }], activeAdmins, permissionModel: 'role-based', customRolesSupported: false });
+  } catch (error) { next(error); }
+});
+
 export default router;
