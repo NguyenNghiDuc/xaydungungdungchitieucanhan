@@ -190,10 +190,25 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(walletNoMatch.response.status, 200);
   assert.equal(walletNoMatch.data.total, 0);
   assert.deepEqual(walletNoMatch.data.items, []);
-  const budgetList = await request('/admin/budgets', { token: tokenA });
+  const budgetList = await request('/admin/budgets?limit=2&page=1', { token: tokenA });
   assert.equal(budgetList.response.status, 200);
   assert.ok(Array.isArray(budgetList.data.items));
+  assert.equal(budgetList.data.page, 1);
+  assert.equal(budgetList.data.limit, 2);
   assert.equal(typeof budgetList.data.total, 'number');
+  assert.equal(typeof budgetList.data.totalPages, 'number');
+  assert.ok(budgetList.data.items.length <= 2);
+  for (const budget of budgetList.data.items) {
+    assert.ok(budget.user?.email);
+    assert.ok(budget.category?.name);
+    assert.ok(Number.isFinite(Number(budget.amount)));
+  }
+  assert.equal((await request('/admin/budgets?page=0', { token: tokenA })).response.status, 400);
+  assert.equal((await request('/admin/budgets?limit=101', { token: tokenA })).response.status, 400);
+  const budgetNoMatch = await request('/admin/budgets?search=' + encodeURIComponent('no-match-' + suffix), { token: tokenA });
+  assert.equal(budgetNoMatch.response.status, 200);
+  assert.equal(budgetNoMatch.data.total, 0);
+  assert.deepEqual(budgetNoMatch.data.items, []);
   const adminReports = await request('/admin/reports', { token: tokenA });
   assert.equal(adminReports.response.status, 200);
   assert.equal(typeof adminReports.data.transactions, 'number');
