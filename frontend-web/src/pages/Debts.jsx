@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { api } from '../services/api';
+import '../styles/Debts.css';
 
 const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
 const blank = { type: 'payable', counterparty: '', principal: '', description: '', dueAt: '' };
