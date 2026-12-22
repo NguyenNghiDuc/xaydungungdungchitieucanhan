@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { applyTheme } from '../utils/theme';
+import '../styles/Settings.css';
 
 const initialSettings = {
   theme: 'light', language: 'vi', currency: 'VND', dateFormat: 'dd/MM/yyyy',
