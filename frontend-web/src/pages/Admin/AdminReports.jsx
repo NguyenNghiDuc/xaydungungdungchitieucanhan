@@ -1,2 +1,125 @@
-import{useEffect,useState}from'react';import{api}from'../../services/api';import'../../styles/Admin/AdminReports.css';
-export default function AdminReports(){const[d,D]=useState(null),[e,E]=useState(''),[from,F]=useState(''),[to,T]=useState('');async function load(){E('');try{const{data}=await api.get('/admin/reports',{params:{...(from?{from:new Date(from+'T00:00:00').toISOString()}:{}),...(to?{to:new Date(to+'T23:59:59').toISOString()}:{})}});D(data)}catch(x){E(x.response?.data?.message||'Không thể tải báo cáo')}}useEffect(()=>{load()},[]);async function exportCsv(){try{const response=await api.get('/admin/reports/export.csv',{params:{...(from?{from:new Date(from+'T00:00:00').toISOString()}:{}),...(to?{to:new Date(to+'T23:59:59').toISOString()}:{})},responseType:'blob'});const url=URL.createObjectURL(response.data);const a=document.createElement('a');a.href=url;a.download='safespend-admin-transactions.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url)}catch(x){E(x.response?.data?.message||'Không thể xuất CSV')}}return <section className="admin-page"><h1>Báo cáo quản trị</h1><p>Tổng hợp dữ liệu toàn hệ thống theo khoảng ngày.</p><div className="admin-panel flex flex-wrap items-end gap-3"><label>Từ ngày<input type="date" value={from} onChange={e=>F(e.target.value)}/></label><label>Đến ngày<input type="date" value={to} onChange={e=>T(e.target.value)}/></label><button onClick={load}>Áp dụng</button><button onClick={exportCsv}>Xuất CSV giao dịch</button></div>{e&&<p className="admin-error">{e}</p>}{d&&<div className="admin-stat-grid">{[['Người dùng',d.users],['Giao dịch',d.transactions],['Ví',d.wallets],['Ngân sách',d.budgets],['Thu nhập',Number(d.income.amount).toLocaleString('vi-VN')+' ₫'],['Chi tiêu',Number(d.expense.amount).toLocaleString('vi-VN')+' ₫'],['Chênh lệch',Number(d.net).toLocaleString('vi-VN')+' ₫']].map(([k,v])=><article className="admin-stat-card" key={k}><small>{k}</small><strong>{v}</strong></article>)}</div>}</section>}
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../../services/api';
+import '../../styles/Admin/AdminReports.css';
+
+export default function AdminReports() {
+  const [data, setData] = useState(null);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [appliedRange, setAppliedRange] = useState({ from: '', to: '' });
+  const requestId = useRef(0);
+
+  const rangeParams = (range) => ({
+    ...(range.from ? { from: range.from } : {}),
+    ...(range.to ? { to: range.to } : {})
+  });
+
+  async function load(range = { from, to }) {
+    if (range.from && range.to && range.from > range.to) {
+      setError('Ngày bắt đầu không được sau ngày kết thúc.');
+      return;
+    }
+    const currentRequest = ++requestId.current;
+    setLoading(true);
+    setError('');
+    try {
+      const response = await api.get('/admin/reports', { params: rangeParams(range) });
+      if (currentRequest === requestId.current) {
+        setData(response.data);
+        setAppliedRange(range);
+      }
+    } catch (err) {
+      if (currentRequest === requestId.current) {
+        setError(err.response?.data?.message || 'Không thể tải báo cáo.');
+      }
+    } finally {
+      if (currentRequest === requestId.current) setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    load({ from: '', to: '' });
+    return () => { requestId.current += 1; };
+  }, []);
+
+  async function exportCsv() {
+    if (appliedRange.from && appliedRange.to && appliedRange.from > appliedRange.to) {
+      setError('Khoảng ngày không hợp lệ.');
+      return;
+    }
+    setExporting(true);
+    setError('');
+    try {
+      const response = await api.get('/admin/reports/export.csv', {
+        params: rangeParams(appliedRange),
+        responseType: 'blob'
+      });
+      const url = URL.createObjectURL(response.data);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'safespend-admin-transactions.csv';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Không thể xuất CSV.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const stats = data ? [
+    ['Người dùng', data.users],
+    ['Giao dịch', data.transactions],
+    ['Ví', data.wallets],
+    ['Ngân sách', data.budgets],
+    ['Thu nhập', Number(data.income?.amount || 0).toLocaleString('vi-VN') + ' ₫'],
+    ['Chi tiêu', Number(data.expense?.amount || 0).toLocaleString('vi-VN') + ' ₫'],
+    ['Chênh lệch', Number(data.net || 0).toLocaleString('vi-VN') + ' ₫']
+  ] : [];
+
+  return (
+    <section className="admin-page admin-page-reports">
+      <div className="admin-reports-heading">
+        <div>
+          <h1>Báo cáo quản trị</h1>
+          <p>Tổng hợp dữ liệu toàn hệ thống theo khoảng ngày.</p>
+        </div>
+      </div>
+      <div className="admin-panel admin-reports-filters">
+        <label>
+          Từ ngày
+          <input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+        </label>
+        <label>
+          Đến ngày
+          <input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+        </label>
+        <div className="admin-reports-actions">
+          <button type="button" onClick={() => load()} disabled={loading || exporting}>
+            {loading ? 'Đang tải...' : 'Áp dụng'}
+          </button>
+          <button type="button" onClick={exportCsv} disabled={!data || loading || exporting}>
+            {exporting ? 'Đang xuất...' : 'Xuất CSV giao dịch'}
+          </button>
+        </div>
+      </div>
+      {error && <p className="admin-error" role="alert">{error}</p>}
+      {loading && !data && <p className="admin-reports-status" role="status">Đang tải dữ liệu báo cáo...</p>}
+      {data && (
+        <div className="admin-stat-grid">
+          {stats.map(([label, value]) => (
+            <article className="admin-stat-card" key={label}>
+              <small>{label}</small>
+              <strong>{value}</strong>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
