@@ -52,6 +52,9 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(backups.response.status, 200);
   assert.ok(Array.isArray(backups.data.items));
   assert.ok(backups.data.items.every((item) => typeof item.name === 'string' && Number.isInteger(item.sizeBytes) && item.sizeBytes >= 0));
+  assert.equal((await request('/admin/backups/safespend-20261222T120000Z-ab12cd34.sql/restore', { token: userToken, method: 'POST', body: { confirmation: 'RESTORE safespend-20261222T120000Z-ab12cd34.sql' } })).response.status, 403);
+  assert.equal((await request('/admin/backups/not-a-backup.sql/restore', { token: tokenA, method: 'POST', body: { confirmation: 'RESTORE not-a-backup.sql' } })).response.status, 400);
+  assert.equal((await request('/admin/backups/safespend-20261222T120000Z-ab12cd34.sql/restore', { token: tokenA, method: 'POST', body: { confirmation: 'wrong confirmation' } })).response.status, 400);
 
   assert.equal((await request('/admin/roles', { token: userToken })).response.status, 403);
   const roleOverview = await request('/admin/roles', { token: tokenA });
