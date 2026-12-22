@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import '../styles/Admin.css';
 
 const date = (value) => value ? new Date(value).toLocaleString('vi-VN') : '—';
 const Stat = ({ label, value, hint }) => <div className="card"><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-2xl font-bold">{value ?? '—'}</p>{hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}</div>;
