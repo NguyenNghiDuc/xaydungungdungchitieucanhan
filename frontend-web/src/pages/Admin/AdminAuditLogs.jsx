@@ -32,8 +32,8 @@ export default function AdminAuditLogs() {
       ...(filters.action ? { action: filters.action } : {}),
       ...(filters.actor ? { actor: filters.actor } : {}),
       ...(filters.target ? { targetType: filters.target } : {}),
-      ...(filters.from ? { from: filters.from } : {}),
-      ...(filters.to ? { to: filters.to } : {})
+      ...(filters.from ? { from: new Date(filters.from + 'T00:00:00').toISOString() } : {}),
+      ...(filters.to ? { to: new Date(filters.to + 'T23:59:59.999').toISOString() } : {})
     };
     try {
       const { data } = await api.get('/admin/audit-logs', { params });
