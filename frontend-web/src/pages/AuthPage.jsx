@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, ShieldCheck, WalletCards, Sparkles, LockKeyhole, Mail, UserRound } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
+import '../styles/AuthPage.css';
 
 export default function AuthPage() {
   const [mode, setMode] = useState('login');
