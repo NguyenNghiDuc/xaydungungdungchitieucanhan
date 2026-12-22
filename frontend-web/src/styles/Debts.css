@@ -1,4 +1,0 @@
-/* Page-specific styles for Debts. Keep selectors under .page-debts to prevent leakage. */
-.page-debts {
-  min-width: 0;
-}

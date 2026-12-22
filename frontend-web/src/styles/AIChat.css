@@ -1,4 +1,0 @@
-/* Page-specific styles for AIChat. Keep selectors under .page-aichat to prevent leakage. */
-.page-aichat {
-  min-width: 0;
-}

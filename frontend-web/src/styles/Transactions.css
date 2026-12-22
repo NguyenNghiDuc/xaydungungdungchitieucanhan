@@ -1,4 +1,0 @@
-/* Page-specific styles for Transactions. Keep selectors under .page-transactions to prevent leakage. */
-.page-transactions {
-  min-width: 0;
-}

@@ -1,4 +1,0 @@
-/* Page-specific styles for Calendar. Keep selectors under .page-calendar to prevent leakage. */
-.page-calendar {
-  min-width: 0;
-}

@@ -1,4 +1,0 @@
-/* Page-specific styles for AuthPage. Keep selectors under .page-authpage to prevent leakage. */
-.page-authpage {
-  min-width: 0;
-}

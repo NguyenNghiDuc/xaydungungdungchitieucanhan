@@ -1,4 +1,0 @@
-/* Page-specific styles for Budgets. Keep selectors under .page-budgets to prevent leakage. */
-.page-budgets {
-  min-width: 0;
-}

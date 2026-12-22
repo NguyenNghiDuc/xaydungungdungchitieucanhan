@@ -1,4 +1,0 @@
-/* Page-specific styles for Reports. Keep selectors under .page-reports to prevent leakage. */
-.page-reports {
-  min-width: 0;
-}
