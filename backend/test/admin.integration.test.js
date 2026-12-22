@@ -211,7 +211,22 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.deepEqual(budgetNoMatch.data.items, []);
   const adminReports = await request('/admin/reports', { token: tokenA });
   assert.equal(adminReports.response.status, 200);
-  assert.equal(typeof adminReports.data.transactions, 'number');
+  for (const field of ['users', 'transactions', 'wallets', 'budgets']) {
+    assert.equal(typeof adminReports.data[field], 'number');
+    assert.ok(Number.isFinite(adminReports.data[field]));
+  }
+  for (const field of ['income', 'expense']) {
+    assert.ok(Number.isFinite(adminReports.data[field].amount));
+    assert.equal(typeof adminReports.data[field].count, 'number');
+  }
+  assert.equal(adminReports.data.net, adminReports.data.income.amount - adminReports.data.expense.amount);
+  assert.equal((await request('/admin/reports?from=invalid-date', { token: tokenA })).response.status, 400);
+  assert.equal((await request('/admin/reports?from=2026-12-20&to=2026-12-19', { token: tokenA })).response.status, 400);
+  const futureReport = await request('/admin/reports?from=2099-01-01&to=2099-01-31', { token: tokenA });
+  assert.equal(futureReport.response.status, 200);
+  assert.equal(futureReport.data.transactions, 0);
+  assert.equal(futureReport.data.income.amount, 0);
+  assert.equal(futureReport.data.expense.amount, 0);
   const dashboardSeries = await request('/admin/dashboard/timeseries?days=7', { token: tokenA });
   assert.equal(dashboardSeries.response.status, 200);
   assert.equal(dashboardSeries.data.items.length, 7);
