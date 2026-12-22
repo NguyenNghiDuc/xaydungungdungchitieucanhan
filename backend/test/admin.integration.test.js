@@ -120,6 +120,8 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(typeof monitoring.data.runtime.memory.processRssBytes, 'number');
   assert.equal(typeof monitoring.data.runtime.api.requests, 'number');
   assert.equal(typeof monitoring.data.runtime.api.errorRatePercent, 'number');
+  assert.ok(Array.isArray(monitoring.data.alerts));
+  assert.ok(monitoring.data.alerts.every((alert) => ['warning', 'critical'].includes(alert.severity) && typeof alert.code === 'string'));
   const csvResponse = await fetch(api + '/admin/reports/export.csv', { headers: { Authorization: 'Bearer ' + tokenA } });
   assert.equal(csvResponse.status, 200);
   assert.ok((csvResponse.headers.get('content-type') || '').includes('text/csv'));
