@@ -204,15 +204,15 @@ router.get('/dashboard/timeseries', async (req, res, next) => {
     // The date range is bounded to at most 365 days and the response stays one row per day.
     const [userRows, transactionRows] = await Promise.all([
       prisma.$queryRaw`SELECT DATE_FORMAT(createdAt, '%Y-%m-%d') AS day, COUNT(*) AS total
-        FROM `User`
+        FROM \`User\`
         WHERE createdAt >= ${from}
         GROUP BY DATE_FORMAT(createdAt, '%Y-%m-%d')`,
-      prisma.$queryRaw`SELECT DATE_FORMAT(`date`, '%Y-%m-%d') AS day,
+      prisma.$queryRaw`SELECT DATE_FORMAT(\`date\`, '%Y-%m-%d') AS day,
           COUNT(*) AS transactions,
           COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS income,
           COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense
-        FROM `Transaction`
-        WHERE `date` >= ${from}
+        FROM \`Transaction\`
+        WHERE \`date\` >= ${from}
         GROUP BY DATE_FORMAT(`date`, '%Y-%m-%d')`
     ]);
 
