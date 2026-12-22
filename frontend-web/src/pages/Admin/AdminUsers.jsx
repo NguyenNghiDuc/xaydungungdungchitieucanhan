@@ -1,7 +1,7 @@
-import{useEffect,useState}from'react';import{api}from'../../services/api';import'../../styles/Admin/AdminUsers.css';
+import{useEffect,useRef,useState}from'react';import{api}from'../../services/api';import'../../styles/Admin/AdminUsers.css';
 const date=v=>v?new Date(v).toLocaleString('vi-VN'):'—';
-export default function AdminUsers(){const[rows,R]=useState([]),[page,P]=useState(1),[pages,TP]=useState(1),[search,S]=useState(''),[searchInput,SI]=useState(''),[status,ST]=useState(''),[role,SR]=useState(''),[detail,D]=useState(null),[error,E]=useState(''),[message,M]=useState(''),[loading,L]=useState(false);
-async function load(){L(true);E('');try{const{data}=await api.get('/admin/users',{params:{page,limit:15,...search.trim()?{search:search.trim()}:{},...(status?{status}:{}),...(role?{role}:{})}});R(data.items||[]);TP(data.totalPages||1)}catch(e){E(e.response?.data?.message||'Không thể tải danh sách người dùng')}finally{L(false)}}
+export default function AdminUsers(){const listRequest=useRef(0);const[rows,R]=useState([]),[page,P]=useState(1),[pages,TP]=useState(1),[search,S]=useState(''),[searchInput,SI]=useState(''),[status,ST]=useState(''),[role,SR]=useState(''),[detail,D]=useState(null),[error,E]=useState(''),[message,M]=useState(''),[loading,L]=useState(false);
+async function load(){const requestId=++listRequest.current;L(true);E('');try{const{data}=await api.get('/admin/users',{params:{page,limit:15,...search.trim()?{search:search.trim()}:{},...(status?{status}:{}),...(role?{role}:{})}});if(requestId!==listRequest.current)return;R(data.items||[]);TP(data.totalPages||1)}catch(e){if(requestId===listRequest.current)E(e.response?.data?.message||'Không thể tải danh sách người dùng')}finally{if(requestId===listRequest.current)L(false)}}
 useEffect(()=>{const timer=setTimeout(()=>{const next=searchInput.trim();S(current=>current===next?current:next);P(1)},300);return()=>clearTimeout(timer)},[searchInput]);
 useEffect(()=>{load()},[page,search,status,role]);
 async function open(id){E('');try{const{data}=await api.get('/admin/users/'+id);D(data)}catch(e){E(e.response?.data?.message||'Không thể tải chi tiết')}}
