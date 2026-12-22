@@ -23,6 +23,10 @@ export default function Settings() {
   const [avatarUrl, setAvatarUrl] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [revokeTarget, setRevokeTarget] = useState(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
 
   const loadSessions = () => api.get('/auth/sessions').then(({ data }) => setSessions(data));
   const loadSecurityActivity = () => api.get('/auth/security/activity').then(({ data }) => setSecurityActivity(data));
@@ -129,10 +133,9 @@ export default function Settings() {
     }, 'Đã đăng xuất các thiết bị khác');
   };
   const deleteAccount = async () => {
-    const password = window.prompt('Nhập mật khẩu để xác nhận xóa toàn bộ tài khoản và dữ liệu');
-    if (!password) return;
+    if (!deletePassword || deleteConfirmation !== 'XOA TAI KHOAN') return;
     await save(async () => {
-      await api.delete('/auth/me', { data: { password } });
+      await api.delete('/auth/me', { data: { password: deletePassword } });
       await logout();
     }, 'Tài khoản đã bị xóa');
   };
@@ -219,11 +222,12 @@ export default function Settings() {
         </div>
       </section>
 
-      <section className="card mt-5 border-red-100">
-        <h2 className="font-bold text-red-700">Xóa tài khoản và dữ liệu</h2>
-        <p className="mt-2 text-sm text-slate-500">Thao tác này xóa vĩnh viễn dữ liệu tài chính và không thể hoàn tác.</p>
-        <button onClick={deleteAccount} className="btn mt-4 bg-red-600 text-white hover:bg-red-700">Xóa tài khoản</button>
+      <section className="card mt-5 border border-red-200 bg-red-50/40 dark:border-red-900 dark:bg-red-950/20">
+        <h2 className="font-bold text-red-700">⚠ Vùng nguy hiểm</h2>
+        <p className="mt-2 text-sm text-slate-500">Xóa vĩnh viễn tài khoản và dữ liệu liên quan. Thao tác không thể hoàn tác.</p>
+        <button onClick={() => setDeleteDialogOpen(true)} className="btn mt-4 bg-red-600 text-white hover:bg-red-700">Xóa tài khoản</button>
       </section>
+      {deleteDialogOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"><div role="dialog" aria-modal="true" aria-labelledby="delete-account-title" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl dark:bg-slate-900"><h3 id="delete-account-title" className="font-bold text-red-700">Xóa tài khoản vĩnh viễn</h3><p className="mt-2 text-sm text-slate-500">Nhập lại mật khẩu và cụm từ xác nhận để tiếp tục.</p><label className="mt-4 block text-sm">Mật khẩu hiện tại<input className="input mt-1 w-full" type="password" autoComplete="current-password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} /></label><label className="mt-3 block text-sm">Nhập XOA TAI KHOAN<input className="input mt-1 w-full" value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} /></label><div className="mt-5 flex justify-end gap-2"><button className="btn-secondary" onClick={() => setDeleteDialogOpen(false)}>Hủy</button><button disabled={!deletePassword || deleteConfirmation !== 'XOA TAI KHOAN'} className="btn bg-red-600 text-white disabled:opacity-40" onClick={deleteAccount}>Xóa vĩnh viễn</button></div></div></div>}
     </div>
   );
 }
