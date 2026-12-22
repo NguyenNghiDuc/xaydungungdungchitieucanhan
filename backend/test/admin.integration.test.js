@@ -177,6 +177,10 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(broadcast.response.status, 201);
   assert.ok(broadcast.data.recipients >= 3);
   assert.ok(await prisma.notification.findFirst({ where: { userId: normalUser, title: 'Admin integration broadcast' } }));
+  await prisma.notification.updateMany({
+    where: { userId: normalUser, kind: 'system', title: 'Admin integration broadcast', body: 'Broadcast test message' },
+    data: { readAt: new Date() }
+  });
   assert.equal((await request('/admin/notifications', { token: tokenA, method: 'POST', body: { title: '   ', body: 'Invalid title' } })).response.status, 400);
   assert.equal((await request('/admin/notifications', { token: tokenA, method: 'POST', body: { title: 'Invalid extra field', body: 'Test', unexpected: true } })).response.status, 400);
   const notificationHistory = await request('/admin/notifications?search=Admin%20integration%20broadcast', { token: tokenA });
@@ -184,7 +188,13 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   const broadcastHistory = notificationHistory.data.items.find((item) => item.title === 'Admin integration broadcast');
   assert.ok(broadcastHistory);
   assert.equal(broadcastHistory.recipients, broadcast.data.recipients);
+  assert.equal(broadcastHistory.read, 1);
+  assert.equal(broadcastHistory.unread, broadcast.data.recipients - 1);
   assert.equal(broadcastHistory.read + broadcastHistory.unread, broadcastHistory.recipients);
+  const noMatchNotifications = await request('/admin/notifications?search=' + encodeURIComponent('no-match-' + suffix), { token: tokenA });
+  assert.equal(noMatchNotifications.response.status, 200);
+  assert.equal(noMatchNotifications.data.total, 0);
+  assert.deepEqual(noMatchNotifications.data.items, []);
   const notificationPage = await request('/admin/notifications?page=1&limit=1', { token: tokenA });
   assert.equal(notificationPage.response.status, 200);
   assert.equal(notificationPage.data.page, 1);
