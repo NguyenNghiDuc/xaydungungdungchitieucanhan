@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Bell, Check, Trash2 } from 'lucide-react';
 import { api } from '../services/api';
+import '../styles/Notifications.css';
 
 export default function Notifications() {
   const [items, setItems] = useState([]);
