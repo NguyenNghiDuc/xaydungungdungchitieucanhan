@@ -394,14 +394,23 @@ router.get('/monitoring', async (_req, res, next) => {
       })(),
       ollamaModelStatus().catch(() => ({ available: false, reachable: false, state: 'internal_error', message: 'Không lấy được trạng thái Ollama.' }))
     ]);
+    const runtime = getRuntimeMetrics();
+    const alerts = [];
+    if (database.status !== 'healthy') alerts.push({ severity: 'critical', code: 'DATABASE_UNAVAILABLE', message: 'Không thể kết nối cơ sở dữ liệu MySQL.' });
+    if (ai.available === false) alerts.push({ severity: ai.reachable ? 'warning' : 'critical', code: 'OLLAMA_UNAVAILABLE', message: ai.message || 'Dịch vụ Ollama chưa sẵn sàng.' });
+    if (runtime.memory.systemUsedPercent >= 90) alerts.push({ severity: 'critical', code: 'SYSTEM_MEMORY_HIGH', message: 'RAM hệ thống đã sử dụng từ 90% trở lên.' });
+    else if (runtime.memory.systemUsedPercent >= 80) alerts.push({ severity: 'warning', code: 'SYSTEM_MEMORY_ELEVATED', message: 'RAM hệ thống đã sử dụng từ 80% trở lên.' });
+    if (runtime.cpu.processPercent != null && runtime.cpu.processPercent >= 85) alerts.push({ severity: 'warning', code: 'PROCESS_CPU_HIGH', message: 'CPU backend đạt từ 85% trở lên.' });
+    if (runtime.api.p95LatencyMs != null && runtime.api.p95LatencyMs >= 1500) alerts.push({ severity: 'warning', code: 'API_LATENCY_HIGH', message: 'Độ trễ p95 API đạt từ 1.5 giây trở lên.' });
+    if (runtime.api.requests >= 20 && runtime.api.errorRatePercent >= 5) alerts.push({ severity: 'critical', code: 'API_ERROR_RATE_HIGH', message: 'Tỷ lệ lỗi HTTP 5xx trong 5 phút đạt từ 5% trở lên.' });
     res.json({
       generatedAt: now,
       services: {
-        api: { status: 'healthy' },
+        api: { status: alerts.some((alert) => alert.severity === 'critical' && alert.code.startsWith('API_')) ? 'degraded' : 'healthy' },
         database,
         ollama: { status: ai.available ? 'healthy' : ai.reachable ? 'degraded' : 'unavailable', state: ai.state, model: ai.model || null, message: ai.message }
       },
-      runtime: getRuntimeMetrics(),
+      runtime, alerts,
       users, activeUsers, lockedUsers, activeSessions, expiredSessions, transactions, wallets, openDebts, pendingRiskAlerts,
       latestActivity: serialize(latestActivity)
     });
