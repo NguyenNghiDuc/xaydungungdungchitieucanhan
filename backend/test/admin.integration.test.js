@@ -133,6 +133,18 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   const dashboardSeries = await request('/admin/dashboard/timeseries?days=7', { token: tokenA });
   assert.equal(dashboardSeries.response.status, 200);
   assert.equal(dashboardSeries.data.items.length, 7);
+  assert.ok(dashboardSeries.data.items.every((item) => /^\\d{4}-\\d{2}-\\d{2}$/.test(item.date)));
+  for (const item of dashboardSeries.data.items) {
+    for (const field of ['newUsers', 'transactions', 'income', 'expense']) {
+      assert.equal(typeof item[field], 'number', `Dashboard timeseries ${field} must be numeric`);
+      assert.ok(Number.isFinite(item[field]), `Dashboard timeseries ${field} must be finite`);
+    }
+  }
+  assert.equal((await request('/admin/dashboard/timeseries?days=6', { token: tokenA })).response.status, 400);
+  assert.equal((await request('/admin/dashboard/timeseries?days=366', { token: tokenA })).response.status, 400);
+  const dashboardLongSeries = await request('/admin/dashboard/timeseries?days=365', { token: tokenA });
+  assert.equal(dashboardLongSeries.response.status, 200);
+  assert.equal(dashboardLongSeries.data.items.length, 365);
   const monitoring = await request('/admin/monitoring', { token: tokenA });
   assert.equal(monitoring.response.status, 200);
   assert.equal(monitoring.data.services.api.status, 'healthy');
