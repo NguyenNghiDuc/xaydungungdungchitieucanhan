@@ -68,7 +68,14 @@ async function reportData(userId, from, to) {
     result[debt.type] += Math.max(0, Number(debt.principal) - Number(debt.paidAmount));
     return result;
   }, { payable: 0, receivable: 0 });
-  const walletBalance = wallets.reduce((sum, wallet) => sum + Number(wallet.balance), 0);
+  const walletBalancesByCurrency = Object.entries(wallets.reduce((totals, wallet) => {
+    const currency = String(wallet.currency || 'VND').toUpperCase();
+    totals[currency] = (totals[currency] || 0) + Number(wallet.balance);
+    return totals;
+  }, {})).map(([currency, balance]) => ({ currency, balance }));
+  // Debts and declared assets are currently denominated in VND. Never add
+  // foreign-currency wallet balances without an explicit, reliable FX rate.
+  const walletBalance = walletBalancesByCurrency.find((item) => item.currency === 'VND')?.balance || 0;
   const totalAssets = walletBalance + debtTotals.receivable;
   const totalLiabilities = debtTotals.payable;
   const goalSaved = goals.reduce((sum, goal) => sum + Number(goal.savedAmount), 0);
@@ -77,6 +84,7 @@ async function reportData(userId, from, to) {
     expense: Number(expense._sum.amount || 0),
     remaining: netIncome,
     totalAssets,
+    walletBalancesByCurrency,
     totalLiabilities,
     netWorth: totalAssets - totalLiabilities,
     savingsRate: Number(income._sum.amount || 0) > 0
