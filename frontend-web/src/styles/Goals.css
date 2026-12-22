@@ -1,0 +1,4 @@
+/* Page-specific styles for Goals. Keep selectors under .page-goals to prevent leakage. */
+.page-goals {
+  min-width: 0;
+}

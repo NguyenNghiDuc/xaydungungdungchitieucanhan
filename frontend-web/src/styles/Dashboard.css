@@ -1,0 +1,4 @@
+/* Page-specific styles for Dashboard. Keep selectors under .page-dashboard to prevent leakage. */
+.page-dashboard {
+  min-width: 0;
+}

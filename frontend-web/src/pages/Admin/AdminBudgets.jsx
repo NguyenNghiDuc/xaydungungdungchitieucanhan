@@ -1,0 +1,3 @@
+import AdminDataModule from './AdminDataModule';
+import '../../styles/Admin/AdminBudgets.css';
+export default function AdminBudgets(){return <AdminDataModule title="Ngân sách toàn hệ thống" description="Tra cứu ngân sách theo tài khoản và danh mục; chỉ đọc." className="admin-page-budgets" endpoint="/admin/budgets" columns={[{key:'user',label:'Tài khoản',render:r=>r.user?.email||'—'},{key:'category',label:'Danh mục',render:r=>r.category?.name||'—'},{key:'amount',label:'Hạn mức',render:r=>Number(r.amount).toLocaleString('vi-VN')+' ₫'},{key:'period',label:'Chu kỳ'},{key:'startDate',label:'Bắt đầu',render:r=>new Date(r.startDate).toLocaleDateString('vi-VN')},{key:'endDate',label:'Kết thúc',render:r=>r.endDate?new Date(r.endDate).toLocaleDateString('vi-VN'):'—'}]}/>}

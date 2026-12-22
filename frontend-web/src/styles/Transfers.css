@@ -1,0 +1,4 @@
+/* Page-specific styles for Transfers. Keep selectors under .page-transfers to prevent leakage. */
+.page-transfers {
+  min-width: 0;
+}

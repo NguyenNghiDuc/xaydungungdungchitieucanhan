@@ -1,0 +1,45 @@
+import app from './app.js';
+import { prisma } from './config/prisma.js';
+import { runDebtReminders, runDueRecurringTransactions, runGoalReminders } from './services/recurring.service.js';
+import { runSmartFinanceReminders } from './services/smart-finance-reminder.service.js';
+import { startOllamaReadinessMonitor } from './services/ollama.service.js';
+
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL must be configured');
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+  throw new Error('JWT_SECRET must be configured with at least 32 characters');
+}
+if (process.env.NODE_ENV === 'production' && process.env.JWT_SECRET.includes('change-this')) {
+  throw new Error('Do not use the example JWT_SECRET in production');
+}
+const port = Number(process.env.PORT || 4000);
+const server = app.listen(port, () => {
+  console.log(`SafeSpend API listening on http://localhost:${port}`);
+  // AI readiness is monitored in the background; a missing model never blocks API startup.
+  startOllamaReadinessMonitor();
+});
+const scheduler = setInterval(async () => {
+  try {
+    const recurringRuns = await runDueRecurringTransactions();
+    const debtReminders = await runDebtReminders();
+    const goalReminders = await runGoalReminders();
+    const smartReminders = await runSmartFinanceReminders();
+    if (recurringRuns || debtReminders || goalReminders || smartReminders) {
+      console.info(`SafeSpend jobs: ${recurringRuns} recurring runs, ${debtReminders} debt reminders, ${goalReminders} goal reminders, ${smartReminders} smart finance reminders`);
+    }
+  } catch (error) {
+    console.error('SafeSpend scheduled job failed', error);
+  }
+}, 60_000);
+scheduler.unref();
+runDueRecurringTransactions().catch((error) => console.error('Initial recurring job failed', error));
+runGoalReminders().catch((error) => console.error('Initial goal reminder job failed', error));
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    clearInterval(scheduler);
+    server.close(async () => {
+      await prisma.$disconnect();
+      process.exit(0);
+    });
+  });
+}
