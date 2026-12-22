@@ -133,7 +133,7 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   const dashboardSeries = await request('/admin/dashboard/timeseries?days=7', { token: tokenA });
   assert.equal(dashboardSeries.response.status, 200);
   assert.equal(dashboardSeries.data.items.length, 7);
-  assert.ok(dashboardSeries.data.items.every((item) => /^\\d{4}-\\d{2}-\\d{2}$/.test(item.date)));
+  assert.ok(dashboardSeries.data.items.every((item) => /^\d{4}-\d{2}-\d{2}$/.test(item.date)));
   for (const item of dashboardSeries.data.items) {
     for (const field of ['newUsers', 'transactions', 'income', 'expense']) {
       assert.equal(typeof item[field], 'number', `Dashboard timeseries ${field} must be numeric`);
