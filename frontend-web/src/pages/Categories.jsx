@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Edit2, Plus, Trash2 } from 'lucide-react';
 import { api } from '../services/api';
+import '../styles/Categories.css';
 
 const blank = { name: '', type: 'expense', icon: 'category', color: '#10b981' };
 
