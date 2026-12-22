@@ -1,4 +1,0 @@
-/* Page-specific styles for Notifications. Keep selectors under .page-notifications to prevent leakage. */
-.page-notifications {
-  min-width: 0;
-}

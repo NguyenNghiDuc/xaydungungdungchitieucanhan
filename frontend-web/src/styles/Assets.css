@@ -1,4 +1,0 @@
-/* Page-specific styles for Assets. Keep selectors under .page-assets to prevent leakage. */
-.page-assets {
-  min-width: 0;
-}

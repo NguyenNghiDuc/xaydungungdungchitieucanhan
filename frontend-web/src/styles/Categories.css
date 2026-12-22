@@ -1,4 +1,0 @@
-/* Page-specific styles for Categories. Keep selectors under .page-categories to prevent leakage. */
-.page-categories {
-  min-width: 0;
-}

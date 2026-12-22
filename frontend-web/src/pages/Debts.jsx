@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, History, Undo2 } from 'lucide-react';
 import { api } from '../services/api';
 import '../styles/Debts.css';
 
@@ -12,6 +12,7 @@ export default function Debts() {
   const [form, setForm] = useState(blank);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
+  const [historyId, setHistoryId] = useState(null);
   const load = async () => {
     try { const [debts, walletResponse] = await Promise.all([api.get('/debts'), api.get('/wallets')]); setData(debts.data); setWallets(walletResponse.data); }
     catch (error) { setMessage(error.response?.data?.message || 'Không thể tải các khoản nợ'); }
@@ -37,13 +38,38 @@ export default function Debts() {
     try { await api.delete(`/debts/${debt.id}`); setMessage('Đã xóa khoản nợ'); await load(); }
     catch (error) { setMessage(error.response?.data?.message || 'Không thể xóa khoản nợ'); }
   };
+  const reversePayment = async (debt, payment) => {
+    if (!confirm(`Hoàn tác khoản thanh toán ${money(payment.amount)} của ${debt.counterparty}? Tiền sẽ được điều chỉnh lại trong ví.`)) return;
+    try {
+      await api.delete(`/debts/${debt.id}/payments/${payment.id}`);
+      setMessage('Đã hoàn tác khoản thanh toán và điều chỉnh lại số dư ví');
+      await load();
+    } catch (error) { setMessage(error.response?.data?.message || 'Không thể hoàn tác khoản thanh toán'); }
+  };
   return <div>
     <div className="flex items-center justify-between"><div><p className="text-sm text-slate-500">Theo dõi các khoản phải trả và phải thu</p><h1 className="mt-1 text-2xl font-bold">Khoản nợ</h1></div><button onClick={() => setOpen(true)} className="btn-primary"><Plus size={18}/>Thêm khoản</button></div>
     {message && <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{message}</p>}
     <div className="mt-5 grid gap-4 sm:grid-cols-2"><div className="card"><p className="text-sm text-slate-500">Cần trả</p><b className="mt-2 block text-2xl text-rose-600">{money(data.totals.payable)}</b></div><div className="card"><p className="text-sm text-slate-500">Cần thu</p><b className="mt-2 block text-2xl text-emerald-600">{money(data.totals.receivable)}</b></div></div>
     <div className="card mt-5 divide-y">{data.items.map((debt) => {
       const remaining = Math.max(0, Number(debt.principal) - Number(debt.paidAmount));
-      return <div key={debt.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><p className="font-semibold">{debt.counterparty} · {debt.type === 'payable' ? 'Phải trả' : 'Phải thu'}</p><p className="mt-1 text-sm text-slate-500">{debt.description || 'Không có ghi chú'}{debt.dueAt ? ` · Hạn ${new Date(debt.dueAt).toLocaleDateString('vi-VN')}` : ''}</p><p className="mt-1 text-sm">Còn {money(remaining)} / {money(debt.principal)} · {debt.status}</p></div><div className="flex gap-2">{remaining > 0 && <button className="btn-secondary" onClick={() => pay(debt)}>Thanh toán</button>}<button className="btn-secondary" onClick={() => remove(debt)}>Xóa</button></div></div>;
+      return <div key={debt.id} className="py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="font-semibold">{debt.counterparty} · {debt.type === 'payable' ? 'Phải trả' : 'Phải thu'}</p><p className="mt-1 text-sm text-slate-500">{debt.description || 'Không có ghi chú'}{debt.dueAt ? ` · Hạn ${new Date(debt.dueAt).toLocaleDateString('vi-VN')}` : ''}</p><p className="mt-1 text-sm">Còn {money(remaining)} / {money(debt.principal)} · {debt.status}</p></div>
+          <div className="flex flex-wrap gap-2">
+            {remaining > 0 && <button className="btn-secondary" onClick={() => pay(debt)}>Thanh toán</button>}
+            <button className="btn-secondary" onClick={() => setHistoryId(historyId === debt.id ? null : debt.id)}><History size={15}/>{historyId === debt.id ? 'Ẩn lịch sử' : 'Lịch sử'}</button>
+            <button className="btn-secondary" onClick={() => remove(debt)}>Xóa</button>
+          </div>
+        </div>
+        {historyId === debt.id && <div className="mt-3 rounded-xl bg-slate-50 p-3">
+          <p className="mb-2 text-sm font-semibold">Lịch sử thanh toán gần đây</p>
+          {debt.payments?.length ? <div className="space-y-2">{debt.payments.map((payment) => <div key={payment.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-3">
+            <div><p className="text-sm font-medium">{money(payment.amount)}</p><p className="text-xs text-slate-500">{new Date(payment.paidAt).toLocaleString('vi-VN')}{payment.note ? ' · ' + payment.note : ''}</p></div>
+            <button type="button" className="btn-secondary" onClick={() => reversePayment(debt, payment)}><Undo2 size={14}/>Hoàn tác</button>
+          </div>)}</div> : <p className="text-sm text-slate-400">Chưa có lịch sử thanh toán.</p>}
+          {debt.payments?.length === 10 && <p className="mt-2 text-xs text-slate-500">Đang hiển thị 10 khoản thanh toán gần nhất.</p>}
+        </div>}
+      </div>;
     })}{!data.items.length && <p className="py-12 text-center text-sm text-slate-400">Chưa có khoản nợ hoặc cho vay.</p>}</div>
     {open && <div className="fixed inset-0 z-20 grid place-items-center bg-slate-950/40 p-4"><form onSubmit={submit} className="w-full max-w-md rounded-2xl bg-white p-6"><h2 className="font-bold">Thêm khoản ghi nhận</h2><label className="label mt-4">Loại</label><select className="input" value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}><option value="payable">Tôi đang nợ</option><option value="receivable">Người khác nợ tôi</option></select><label className="label mt-4">Người vay/cho vay</label><input className="input" value={form.counterparty} onChange={(event) => setForm({ ...form, counterparty: event.target.value })} required/><label className="label mt-4">Số tiền</label><input className="input" type="number" min="0.01" step="0.01" value={form.principal} onChange={(event) => setForm({ ...form, principal: event.target.value })} required/><label className="label mt-4">Ngày đến hạn</label><input className="input" type="date" value={form.dueAt} onChange={(event) => setForm({ ...form, dueAt: event.target.value })}/><label className="label mt-4">Ghi chú</label><input className="input" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })}/><div className="mt-6 flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setOpen(false)}>Hủy</button><button className="btn-primary">Lưu</button></div></form></div>}
   </div>;
