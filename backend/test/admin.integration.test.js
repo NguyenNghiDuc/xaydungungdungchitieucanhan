@@ -96,6 +96,17 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(revokedSession.response.status, 200);
   assert.equal(revokedSession.data.revoked, true);
   assert.ok(await prisma.authSession.findFirst({ where: { id: activeSession.id, revokedAt: { not: null } } }));
+  const revokedFilter = await request('/admin/sessions?search=' + encodeURIComponent(emails[2]) + '&status=revoked', { token: tokenA });
+  assert.equal(revokedFilter.response.status, 200);
+  assert.ok(revokedFilter.data.items.some((item) => item.id === activeSession.id && item.revokedAt));
+  const activeFilter = await request('/admin/sessions?search=' + encodeURIComponent(emails[2]) + '&status=active', { token: tokenA });
+  assert.equal(activeFilter.response.status, 200);
+  assert.ok(activeFilter.data.items.every((item) => !item.revokedAt && new Date(item.expiresAt) > new Date() && item.user.status === 'active'));
+  const revokeAgain = await request('/admin/sessions/' + activeSession.id + '/revoke', { token: tokenA, method: 'POST' });
+  assert.equal(revokeAgain.response.status, 200);
+  assert.equal(revokeAgain.data.revoked, false);
+  const missingSession = await request('/admin/sessions/non-existent-session-id/revoke', { token: tokenA, method: 'POST' });
+  assert.equal(missingSession.response.status, 404);
 
   assert.equal((await request(`/admin/users/${normalUser}/role`, { token: tokenA, method: 'PATCH', body: { role: 'admin' } })).response.status, 200);
   const promotedFilter = await request('/admin/users?search=' + encodeURIComponent(emails[2]) + '&role=admin&status=active', { token: tokenA });
