@@ -1,36 +1,77 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, X, Send, Maximize2, Sparkles, MessageCircle, LoaderCircle } from 'lucide-react';
+import { Bot, X, Send, Maximize2, Sparkles, MessageCircle, LoaderCircle, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api } from '../services/api';
 
+const initialMessage = 'Xin chào! Rất vui được đồng hành cùng bạn. Bạn muốn xem tình hình tài chính của mình như thế nào hôm nay? Mình có thể giúp bạn kiểm tra thu chi, số dư ví, ngân sách, tiết kiệm, khoản nợ và dòng tiền.';
+const REQUEST_TIMEOUT = 210000;
+
+function describeError(error) {
+  const status = error.response?.status;
+  const code = error.response?.data?.code;
+  const serverMessage = error.response?.data?.message;
+  if (status === 401) return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+  if (status === 403) return 'Tài khoản hiện tại không có quyền sử dụng chức năng này.';
+  if (status === 429) return 'Bạn đang gửi yêu cầu quá nhanh. Vui lòng đợi một chút rồi thử lại.';
+  if (status === 503 || code?.startsWith('OLLAMA_')) return serverMessage || 'Dịch vụ AI/Ollama hiện chưa khả dụng. Vui lòng thử lại sau.';
+  if (status >= 500) return serverMessage || 'Backend gặp lỗi khi xử lý yêu cầu AI.';
+  if (status) return serverMessage || 'Yêu cầu không hợp lệ (HTTP ' + status + ').';
+  if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') return 'AI phản hồi quá lâu và yêu cầu đã hết thời gian chờ. Bạn có thể thử lại.';
+  if (error.request) return 'Không kết nối được Backend. Hãy kiểm tra mạng hoặc trạng thái máy chủ.';
+  return serverMessage || 'Không thể gửi câu hỏi. Vui lòng thử lại.';
+}
+
 export default function FloatingAIChat() {
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState([{ role: 'assistant', text: 'Xin chào! Rất vui được đồng hành cùng bạn. Bạn muốn xem tình hình tài chính của mình như thế nào hôm nay? Mình có thể giúp bạn kiểm tra thu chi, số dư ví, ngân sách, tiết kiệm, khoản nợ và dòng tiền.' }]);
+  const [messages, setMessages] = useState([{ role: 'assistant', text: initialMessage }]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [conversationId, setConversationId] = useState(null);
+  const [retryQuestion, setRetryQuestion] = useState('');
   const endRef = useRef(null);
+  const sendingRef = useRef(false);
 
   useEffect(() => {
     if (open) endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, open]);
+  }, [messages, open, sending, error]);
 
-  const send = async (event) => {
-    event.preventDefault();
-    const question = draft.trim();
-    if (!question || sending) return;
-    setDraft('');
-    setError('');
-    setMessages((current) => [...current, { role: 'user', text: question }]);
+  const sendQuestion = async (question, { addUserMessage = true } = {}) => {
+    if (!question || sendingRef.current) return;
+    sendingRef.current = true;
     setSending(true);
+    setError('');
+    setRetryQuestion('');
+    if (addUserMessage) setMessages((current) => [...current, { role: 'user', text: question }]);
     try {
-      const { data } = await api.post('/ai/chat', { message: question });
-      setMessages((current) => [...current, { role: 'assistant', text: data.reply || 'Mình chưa có câu trả lời cho nội dung này.' }]);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Không thể kết nối SafeSpend AI. Hãy thử lại sau.');
+      const { data } = await api.post('/ai/chat', {
+        message: question,
+        ...(conversationId ? { conversationId } : {})
+      }, { timeout: REQUEST_TIMEOUT });
+      if (typeof data?.reply !== 'string' || !data.reply.trim()) {
+        throw Object.assign(new Error('Backend trả về phản hồi AI không đúng định dạng.'), { response: { status: 502, data: { message: 'Backend trả về phản hồi AI không đúng định dạng.' } } });
+      }
+      if (data.conversationId) setConversationId(data.conversationId);
+      setMessages((current) => [...current, { role: 'assistant', text: data.reply }]);
+    } catch (requestError) {
+      setError(describeError(requestError));
+      setRetryQuestion(question);
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
+  };
+
+  const send = (event) => {
+    event.preventDefault();
+    const question = draft.trim();
+    if (!question || sendingRef.current) return;
+    setDraft('');
+    sendQuestion(question);
+  };
+
+  const retry = () => {
+    if (retryQuestion) sendQuestion(retryQuestion, { addUserMessage: false });
   };
 
   return (
@@ -44,11 +85,11 @@ export default function FloatingAIChat() {
         <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/70 p-3">
           {messages.map((message, index) => <div key={index} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-6 ${message.role === 'user' ? 'rounded-br-md bg-emerald-700 text-white' : 'rounded-bl-md border border-slate-100 bg-white text-slate-700 shadow-sm'}`}>{message.text}</div></div>)}
           {sending && <div className="flex items-center gap-2 text-xs text-slate-400"><LoaderCircle size={14} className="animate-spin"/> SafeSpend AI đang trả lời…</div>}
-          {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
+          {error && <div role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700"><p>{error}</p><button type="button" onClick={retry} disabled={sending || !retryQuestion} className="mt-2 inline-flex items-center gap-1 font-semibold underline disabled:opacity-50"><RefreshCw size={12}/> Thử lại</button></div>}
           <div ref={endRef}/>
         </div>
-        <form onSubmit={send} className="flex items-center gap-2 border-t border-slate-100 bg-white p-3">
-          <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Nhập câu hỏi của bạn…" aria-label="Tin nhắn gửi SafeSpend AI" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"/>
+        <form onSubmit={send} className="flex items-end gap-2 border-t border-slate-100 bg-white p-3">
+          <textarea value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} rows={1} disabled={sending} placeholder="Nhập câu hỏi của bạn…" aria-label="Tin nhắn gửi SafeSpend AI" className="max-h-28 min-w-0 flex-1 resize-y rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10 disabled:opacity-60"/>
           <button type="submit" disabled={!draft.trim() || sending} aria-label="Gửi tin nhắn" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-700 text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"><Send size={17}/></button>
         </form>
       </section>}

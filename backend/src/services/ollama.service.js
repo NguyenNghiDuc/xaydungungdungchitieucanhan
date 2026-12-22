@@ -7,6 +7,8 @@ const DEFAULT_STARTUP_GRACE_MS = 1_800_000;
 const RETRIES = 3;
 const RETRY_DELAY_MS = 500;
 const startedAt = Date.now();
+let readinessProbeCache = { checkedAt: 0, model: null, result: null };
+const READINESS_PROBE_TTL_MS = 45_000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const errorWith = (message, code, status = 503) => Object.assign(new Error(message), { code, status });
@@ -93,9 +95,40 @@ export async function ollamaModelStatus() {
     const installedModels = models.map((item) => item.name || item.model).filter(Boolean);
     const installed = installedModels.some((name) => name === model || name.split(':')[0] === model.split(':')[0] && !model.includes(':'));
     if (installed) {
+      let probe = readinessProbeCache.model === model && Date.now() - readinessProbeCache.checkedAt < READINESS_PROBE_TTL_MS
+        ? readinessProbeCache.result : null;
+      if (!probe) {
+        try {
+          const probeResponse = await fetchWithRetry(baseUrl + '/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model, stream: false,
+              messages: [{ role: 'user', content: 'Reply with OK.' }],
+              options: { num_predict: 1 }
+            })
+          }, Math.min(numericEnv('OLLAMA_CONNECT_TIMEOUT_MS', DEFAULT_CONNECT_TIMEOUT_MS) * 4, 12_000), 1);
+          if (!probeResponse.ok) throw errorWith('Ollama readiness probe returned HTTP ' + probeResponse.status + '.', 'OLLAMA_NOT_READY');
+          const probePayload = await probeResponse.json();
+          if (typeof probePayload.message?.content !== 'string' || !probePayload.message.content.trim()) {
+            throw errorWith('Ollama model did not return generated content.', 'OLLAMA_NOT_READY');
+          }
+          probe = { ready: true };
+        } catch (error) {
+          probe = { ready: false, code: error.code || 'OLLAMA_NOT_READY' };
+        }
+        readinessProbeCache = { checkedAt: Date.now(), model, result: probe };
+      }
+      if (!probe.ready) {
+        return {
+          available: false, reachable: true, state: 'model_not_ready', model, baseUrl, installedModels,
+          code: probe.code || 'OLLAMA_NOT_READY',
+          message: 'Model ' + model + ' đã được cài nhưng chưa xác nhận sinh câu trả lời thành công. Vui lòng thử lại sau.'
+        };
+      }
       return {
         available: true, reachable: true, state: 'ready', model, baseUrl, installedModels,
-        code: null, message: 'Ollama và model ' + model + ' đã sẵn sàng.'
+        code: null, message: 'Ollama và model ' + model + ' đã vượt qua kiểm tra sinh câu trả lời.'
       };
     }
     const graceMs = numericEnv('OLLAMA_STARTUP_GRACE_MS', DEFAULT_STARTUP_GRACE_MS);
