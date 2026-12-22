@@ -360,10 +360,19 @@ router.get('/reports/export.csv', async (req, res, next) => {
       where, include: { user: { select: { email: true, name: true } }, wallet: { select: { name: true, currency: true } }, category: { select: { name: true } } },
       orderBy: { date: 'desc' }, take: 50000
     });
-    const cell = (value) => '"' + String(value ?? '').replace(/"/g, '""').replace(/[\r\n]+/g, ' ') + '"';
+    const cell = (value, untrustedText = false) => {
+      let text = String(value ?? '').replace(/[\\r\\n]+/g, ' ');
+      // Prevent spreadsheet formula execution from user-controlled text fields.
+      if (untrustedText && /^[\\s\\u0000-\\u001f]*[=+@-]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
     const lines = [
       ['Date', 'User', 'Email', 'Type', 'Amount', 'Currency', 'Wallet', 'Category', 'Merchant', 'Note'].join(','),
-      ...rows.map(x => [x.date?.toISOString?.() || x.date, x.user?.name, x.user?.email, x.type, x.amount, x.wallet?.currency || 'VND', x.wallet?.name, x.category?.name, x.merchant, x.note].map(cell).join(','))
+      ...rows.map(x => [
+        cell(x.date?.toISOString?.() || x.date), cell(x.user?.name, true), cell(x.user?.email, true),
+        cell(x.type), cell(x.amount), cell(x.wallet?.currency || 'VND'), cell(x.wallet?.name, true),
+        cell(x.category?.name, true), cell(x.merchant, true), cell(x.note, true)
+      ].join(','))
     ];
     const csv = '\uFEFF' + lines.join('\r\n');
     await prisma.auditLog.create({ data: { actorUserId: req.userId, action: 'admin.report.export', targetType: 'Transaction', metadata: { rows: rows.length, from: q.from || null, to: q.to || null, format: 'csv' } } });
