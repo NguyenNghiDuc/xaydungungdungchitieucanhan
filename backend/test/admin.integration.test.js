@@ -125,6 +125,12 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
 
   const settings = await request('/admin/settings', { token: tokenA });
   assert.equal(settings.response.status, 200);
+  assert.ok(['environment', 'database', 'unconfigured'].includes(settings.data.aiModelSource));
+  assert.equal(typeof settings.data.aiModelEditable, 'boolean');
+  assert.equal(typeof settings.data.aiUrl, 'string');
+  assert.equal((await request('/admin/settings', { token: tokenA, method: 'PUT', body: { aiModel: '   ' } })).response.status, 400);
+  assert.equal((await request('/admin/settings', { token: tokenA, method: 'PUT', body: { aiModel: 'x'.repeat(101) } })).response.status, 400);
+  assert.equal((await request('/admin/settings', { token: tokenA, method: 'PUT', body: { aiModel: 'valid-model', unexpected: true } })).response.status, 400);
   if (settings.data.aiModelEditable) {
     const saved = await request('/admin/settings', { token: tokenA, method: 'PUT', body: { aiModel: 'admin-integration-model' } });
     assert.equal(saved.response.status, 200);
