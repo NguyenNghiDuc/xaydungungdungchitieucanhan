@@ -314,34 +314,141 @@ router.delete('/goals/:id', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get('/goals/:id/contributions', async (req, res, next) => {
+  try {
+    const goal = await prisma.savingGoal.findFirst({
+      where: { id: req.params.id, userId: req.userId },
+      select: { id: true }
+    });
+    if (!goal) return res.status(404).json({ message: 'Mục tiêu không tồn tại' });
+    const items = await prisma.goalContribution.findMany({
+      where: { goalId: goal.id },
+      include: { wallet: { select: { id: true, name: true, currency: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 100
+    });
+    res.json(serialize(items.map((item) => ({ ...item, canReverse: Boolean(item.walletId && item.transactionId) }))));
+  } catch (error) { next(error); }
+});
+
 router.post('/goals/:id/contributions', async (req, res, next) => {
   try {
-    const data = z.object({ amount, note: optionalText(300) }).strict().parse(req.body);
+    const data = z.object({
+      walletId: z.string().min(1),
+      amount,
+      note: optionalText(300)
+    }).strict().parse(req.body);
     const result = await prisma.$transaction(async (tx) => {
       const goal = await tx.savingGoal.findFirst({ where: { id: req.params.id, userId: req.userId } });
       if (!goal) throw Object.assign(new Error('Mục tiêu không tồn tại'), { status: 404 });
+      if (goal.status !== 'active') throw Object.assign(new Error('Chỉ có thể đóng góp cho mục tiêu đang hoạt động'), { status: 409 });
+      const wallet = await tx.wallet.findFirst({ where: { id: data.walletId, userId: req.userId } });
+      if (!wallet) throw Object.assign(new Error('Ví không tồn tại'), { status: 404 });
+      const settings = await tx.userSettings.findUnique({ where: { userId: req.userId }, select: { currency: true } });
+      const goalCurrency = settings?.currency || 'VND';
+      if (wallet.currency !== goalCurrency) {
+        throw Object.assign(new Error('Ví phải sử dụng loại tiền ' + goalCurrency + ' theo cài đặt tài khoản'), { status: 400 });
+      }
       const nextSaved = Number(goal.savedAmount) + data.amount;
       if (nextSaved > Number(goal.targetAmount)) throw Object.assign(new Error('Khoản tiết kiệm vượt số tiền còn lại của mục tiêu'), { status: 400 });
-      const contribution = await tx.goalContribution.create({ data: { ...data, goalId: goal.id } });
-      const updated = await tx.savingGoal.update({
-        where: { id: goal.id },
-        data: { savedAmount: { increment: data.amount }, ...(nextSaved >= Number(goal.targetAmount) ? { status: 'completed' } : {}) }
+      const debited = await tx.wallet.updateMany({
+        where: { id: wallet.id, userId: req.userId, balance: { gte: data.amount } },
+        data: { balance: { decrement: data.amount } }
+      });
+      if (!debited.count) throw Object.assign(new Error('Số dư ví không đủ để đóng góp'), { status: 409 });
+      const transaction = await tx.transaction.create({
+        data: {
+          userId: req.userId,
+          walletId: wallet.id,
+          type: 'expense',
+          amount: data.amount,
+          note: data.note || ('Đóng góp mục tiêu tiết kiệm: ' + goal.name)
+        }
+      });
+      const updatedCount = await tx.savingGoal.updateMany({
+        where: { id: goal.id, userId: req.userId, savedAmount: goal.savedAmount, status: 'active' },
+        data: {
+          savedAmount: { increment: data.amount },
+          ...(nextSaved >= Number(goal.targetAmount) ? { status: 'completed' } : {})
+        }
+      });
+      if (!updatedCount.count) throw Object.assign(new Error('Mục tiêu vừa thay đổi; vui lòng tải lại và thử lại'), { status: 409 });
+      const updated = await tx.savingGoal.findUnique({ where: { id: goal.id } });
+      const contribution = await tx.goalContribution.create({
+        data: { goalId: goal.id, walletId: wallet.id, transactionId: transaction.id, amount: data.amount, note: data.note }
       });
       if (updated.status === 'completed') {
         await createNotification(tx, {
           userId: req.userId,
           kind: 'goal',
           title: 'Bạn đã hoàn thành mục tiêu tiết kiệm',
-          body: `Chúc mừng! Mục tiêu "${goal.name}" đã hoàn thành.`,
-          dedupeKey: `goal-completed:${goal.id}`
+          body: 'Chúc mừng! Mục tiêu "' + goal.name + '" đã hoàn thành.',
+          dedupeKey: 'goal-completed:' + goal.id
         });
       }
-      return { contribution, goal: updated };
+      return { contribution, goal: updated, transaction };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     res.status(201).json(serialize(result));
   } catch (error) { next(error); }
 });
 
+// Reverse a contribution atomically; legacy contributions without wallet/transaction
+// links are intentionally blocked instead of guessing which wallet to credit.
+router.delete('/goals/:id/contributions/:contributionId', async (req, res, next) => {
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const contribution = await tx.goalContribution.findFirst({
+        where: {
+          id: req.params.contributionId,
+          goalId: req.params.id,
+          goal: { userId: req.userId }
+        },
+        include: { goal: true, wallet: true, transaction: true }
+      });
+      if (!contribution) throw Object.assign(new Error('Khoản đóng góp không tồn tại'), { status: 404 });
+      if (!contribution.walletId || !contribution.wallet || !contribution.transactionId || !contribution.transaction) {
+        throw Object.assign(new Error('Khoản đóng góp cũ thiếu liên kết ví hoặc giao dịch; không thể hoàn tác tự động.'), { status: 409 });
+      }
+      if (contribution.wallet.userId !== req.userId || contribution.transaction.userId !== req.userId
+        || contribution.transaction.walletId !== contribution.walletId
+        || contribution.transaction.type !== 'expense'
+        || Math.abs(Number(contribution.transaction.amount) - Number(contribution.amount)) > 0.000001) {
+        throw Object.assign(new Error('Dữ liệu khoản đóng góp không khớp; cần đối soát trước khi hoàn tác.'), { status: 409 });
+      }
+      const amountToReverse = Number(contribution.amount);
+      const nextSaved = Number(contribution.goal.savedAmount) - amountToReverse;
+      if (nextSaved < -0.000001) {
+        throw Object.assign(new Error('Tiến độ mục tiêu không khớp lịch sử đóng góp; đã hủy hoàn tác.'), { status: 409 });
+      }
+      const claimed = await tx.goalContribution.deleteMany({
+        where: { id: contribution.id, goalId: contribution.goalId, transactionId: contribution.transactionId }
+      });
+      if (claimed.count !== 1) throw Object.assign(new Error('Khoản đóng góp đã được hoàn tác hoặc không còn tồn tại.'), { status: 409 });
+      const updatedGoal = await tx.savingGoal.updateMany({
+        where: { id: contribution.goalId, userId: req.userId, savedAmount: contribution.goal.savedAmount },
+        data: {
+          savedAmount: { decrement: amountToReverse },
+          ...(contribution.goal.status === 'completed' && nextSaved < Number(contribution.goal.targetAmount)
+            ? { status: 'active' } : {})
+        }
+      });
+      if (!updatedGoal.count) throw Object.assign(new Error('Tiến độ mục tiêu vừa thay đổi; vui lòng tải lại.'), { status: 409 });
+      await tx.wallet.update({
+        where: { id: contribution.walletId },
+        data: { balance: { increment: amountToReverse } }
+      });
+      const deletedTransaction = await tx.transaction.deleteMany({
+        where: { id: contribution.transactionId, userId: req.userId }
+      });
+      if (!deletedTransaction.count) throw Object.assign(new Error('Không thể xóa giao dịch đóng góp; đã hủy hoàn tác.'), { status: 409 });
+      if (contribution.goal.status === 'completed') {
+        await tx.notification.deleteMany({ where: { dedupeKey: 'goal-completed:' + contribution.goalId, userId: req.userId } });
+      }
+      return { id: contribution.id, goalId: contribution.goalId, savedAmount: nextSaved };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    res.json(serialize(result));
+  } catch (error) { next(error); }
+});
 router.get('/debts', async (req, res, next) => {
   try {
     const debts = await prisma.debt.findMany({

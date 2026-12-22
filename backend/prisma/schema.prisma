@@ -123,6 +123,7 @@ model Wallet {
   incomingTransfers WalletTransfer[]       @relation("TransferTo")
   recurringItems    RecurringTransaction[]
   debtPayments      DebtPayment[]
+  goalContributions GoalContribution[]
 
   @@index([userId])
 }
@@ -166,6 +167,7 @@ model Transaction {
   recurring    RecurringTransaction? @relation(fields: [recurringId], references: [id], onDelete: SetNull)
   receipt      Receipt?
   debtPayment  DebtPayment?
+  goalContribution GoalContribution?
   recurringRun RecurringRun?
 
   @@index([userId, date])
@@ -338,14 +340,19 @@ model SavingGoal {
 }
 
 model GoalContribution {
-  id        String     @id @default(cuid())
-  goalId    String
-  amount    Decimal    @db.Decimal(15, 2)
-  note      String?
-  createdAt DateTime   @default(now())
-  goal      SavingGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  id            String       @id @default(cuid())
+  goalId        String
+  walletId      String?
+  transactionId String?      @unique
+  amount        Decimal      @db.Decimal(15, 2)
+  note          String?
+  createdAt     DateTime     @default(now())
+  goal          SavingGoal   @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  wallet        Wallet?      @relation(fields: [walletId], references: [id], onDelete: SetNull)
+  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
 
   @@index([goalId, createdAt])
+  @@index([walletId])
 }
 
 model Debt {

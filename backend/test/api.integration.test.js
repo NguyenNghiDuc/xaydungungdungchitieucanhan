@@ -432,13 +432,33 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
     body: { name: 'Emergency fund', targetAmount: 500, deadline: new Date(Date.now() + 7 * 86400000).toISOString() }
   });
   assert.equal(goal.response.status, 201);
-  const contribution = await request(`/goals/${goal.data.id}/contributions`, {
-    token: tokenA,
-    method: 'POST',
-    body: { amount: 50 }
+  const contributionWithoutWallet = await request('/goals/' + goal.data.id + '/contributions', {
+    token: tokenA, method: 'POST', body: { amount: 50 }
+  });
+  assert.equal(contributionWithoutWallet.response.status, 400);
+  const foreignWalletContribution = await request('/goals/' + goal.data.id + '/contributions', {
+    token: tokenA, method: 'POST', body: { walletId: walletB.id, amount: 50 }
+  });
+  assert.equal(foreignWalletContribution.response.status, 404);
+  const contribution = await request('/goals/' + goal.data.id + '/contributions', {
+    token: tokenA, method: 'POST', body: { walletId: walletA.id, amount: 50 }
   });
   assert.equal(contribution.response.status, 201);
   assert.equal(Number(contribution.data.goal.savedAmount), 50);
+  assert.ok(contribution.data.transaction?.id);
+  assert.equal(Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance), 950);
+  const directGoalTransactionEdit = await request('/transactions/' + contribution.data.transaction.id, {
+    token: tokenA, method: 'PUT', body: { amount: 40 }
+  });
+  assert.equal(directGoalTransactionEdit.response.status, 409);
+  const directGoalTransactionDelete = await request('/transactions/' + contribution.data.transaction.id, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(directGoalTransactionDelete.response.status, 409);
+  const contributionHistory = await request('/goals/' + goal.data.id + '/contributions', { token: tokenA });
+  assert.equal(contributionHistory.response.status, 200);
+  assert.equal(contributionHistory.data.length, 1);
+  assert.equal(contributionHistory.data[0].canReverse, true);
   const goalOverview = await request('/goals', { token: tokenA });
   assert.equal(goalOverview.response.status, 200);
   assert.equal(Number(goalOverview.data[0].savedAmount), 50);
@@ -447,12 +467,44 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   await runGoalReminders();
   const goalReminder = await request('/notifications', { token: tokenA });
   assert.ok(goalReminder.data.some((item) => item.kind === 'goal' && item.title === 'Mục tiêu còn 7 ngày'));
-  const foreignGoal = await request(`/goals/${goal.data.id}/contributions`, {
-    token: tokenB,
-    method: 'POST',
-    body: { amount: 10 }
+  const foreignGoal = await request('/goals/' + goal.data.id + '/contributions', {
+    token: tokenB, method: 'POST', body: { walletId: walletA.id, amount: 10 }
   });
   assert.equal(foreignGoal.response.status, 404);
+  const reversedContribution = await request('/goals/' + goal.data.id + '/contributions/' + contribution.data.contribution.id, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(reversedContribution.response.status, 200);
+  assert.equal(Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance), 1000);
+  assert.equal(Number((await prisma.savingGoal.findUnique({ where: { id: goal.data.id } })).savedAmount), 0);
+  assert.equal(await prisma.goalContribution.count({ where: { goalId: goal.data.id } }), 0);
+  assert.equal(await prisma.transaction.count({ where: { id: contribution.data.transaction.id } }), 0);
+  const reverseGoalContributionTwice = await request('/goals/' + goal.data.id + '/contributions/' + contribution.data.contribution.id, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(reverseGoalContributionTwice.response.status, 404);
+
+  const rollbackGoal = await request('/goals', {
+    token: tokenA, method: 'POST', body: { name: 'Rollback goal', targetAmount: 100 }
+  });
+  const rollbackContribution = await request('/goals/' + rollbackGoal.data.id + '/contributions', {
+    token: tokenA, method: 'POST', body: { walletId: walletA.id, amount: 20 }
+  });
+  assert.equal(rollbackContribution.response.status, 201);
+  await prisma.savingGoal.update({ where: { id: rollbackGoal.data.id }, data: { savedAmount: 0 } });
+  const failedGoalReverse = await request('/goals/' + rollbackGoal.data.id + '/contributions/' + rollbackContribution.data.contribution.id, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(failedGoalReverse.response.status, 409);
+  assert.equal(Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance), 980);
+  assert.equal(await prisma.goalContribution.count({ where: { goalId: rollbackGoal.data.id } }), 1);
+  assert.equal(await prisma.transaction.count({ where: { id: rollbackContribution.data.transaction.id } }), 1);
+  await prisma.savingGoal.update({ where: { id: rollbackGoal.data.id }, data: { savedAmount: 20 } });
+  const cleanupGoalReverse = await request('/goals/' + rollbackGoal.data.id + '/contributions/' + rollbackContribution.data.contribution.id, {
+    token: tokenA, method: 'DELETE'
+  });
+  assert.equal(cleanupGoalReverse.response.status, 200);
+  assert.equal(Number((await prisma.wallet.findUnique({ where: { id: walletA.id } })).balance), 1000);
 
   const debt = await request('/debts', {
     token: tokenA,

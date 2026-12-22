@@ -370,13 +370,19 @@ router.put('/transactions/:id', async (req, res, next) => {
     await prisma.$transaction(async (tx) => {
       const current = await tx.transaction.findFirst({
         where: { id: old.id, userId: req.userId },
-        include: { debtPayment: { select: { id: true } } }
+        include: { debtPayment: { select: { id: true } }, goalContribution: { select: { id: true } } }
       });
       if (!current) throw Object.assign(new Error('Giao dịch không tồn tại'), { status: 404 });
       if (current.debtPayment) {
         throw Object.assign(new Error('Không thể sửa trực tiếp giao dịch thanh toán nợ. Hãy hoàn tác thanh toán từ mục khoản nợ.'), {
           status: 409,
           code: 'DEBT_PAYMENT_TRANSACTION_PROTECTED'
+        });
+      }
+      if (current.goalContribution) {
+        throw Object.assign(new Error('Không thể sửa trực tiếp giao dịch đóng góp mục tiêu. Hãy hoàn tác từ mục tiêu tiết kiệm.'), {
+          status: 409,
+          code: 'GOAL_CONTRIBUTION_TRANSACTION_PROTECTED'
         });
       }
 
@@ -467,13 +473,19 @@ router.delete('/transactions/:id', async (req, res, next) => {
     await prisma.$transaction(async (tx) => {
       const current = await tx.transaction.findFirst({
         where: { id: old.id, userId: req.userId },
-        include: { debtPayment: { select: { id: true } } }
+        include: { debtPayment: { select: { id: true } }, goalContribution: { select: { id: true } } }
       });
       if (!current) throw Object.assign(new Error('Giao dịch không tồn tại'), { status: 404 });
       if (current.debtPayment) {
         throw Object.assign(new Error('Không thể xóa trực tiếp giao dịch thanh toán nợ. Hãy hoàn tác thanh toán từ mục khoản nợ.'), {
           status: 409,
           code: 'DEBT_PAYMENT_TRANSACTION_PROTECTED'
+        });
+      }
+      if (current.goalContribution) {
+        throw Object.assign(new Error('Không thể xóa trực tiếp giao dịch đóng góp mục tiêu. Hãy hoàn tác từ mục tiêu tiết kiệm.'), {
+          status: 409,
+          code: 'GOAL_CONTRIBUTION_TRANSACTION_PROTECTED'
         });
       }
       const walletUpdate = current.type === 'income'
