@@ -238,7 +238,7 @@ router.get('/sessions', async (req, res, next) => {
     const now = new Date();
     const where = {
       ...(q.search ? { user: { is: { OR: [{ email: { contains: q.search } }, { name: { contains: q.search } }] } } } : {}),
-      ...(q.status === 'active' ? { revokedAt: null, expiresAt: { gt: now }, user: { ...(q.search ? { is: { OR: [{ email: { contains: q.search } }, { name: { contains: q.search } }] } } : {}), status: 'active' } } : {}),
+      ...(q.status === 'active' ? { revokedAt: null, expiresAt: { gt: now }, user: { is: { status: 'active', ...(q.search ? { OR: [{ email: { contains: q.search } }, { name: { contains: q.search } }] } : {}) } } } : {}),
       ...(q.status === 'revoked' ? { revokedAt: { not: null } } : {}),
       ...(q.status === 'expired' ? { revokedAt: null, expiresAt: { lte: now } } : {})
     };
@@ -295,7 +295,7 @@ router.get('/wallets', async (req, res, next) => {
 router.get('/budgets', async (req, res, next) => {
   try {
     const q = adminListQuery.parse(req.query);
-    const where = q.search ? { OR: [{ category: { is: { name: { contains: q.search } } }, user: { is: { email: { contains: q.search } } }] } : {};
+    const where = q.search ? { OR: [{ category: { is: { name: { contains: q.search } } } }, { user: { is: { email: { contains: q.search } } } }] } : {};
     const [items, total] = await Promise.all([
       prisma.budget.findMany({ where, include: { user: { select: { id: true, name: true, email: true } }, category: { select: { id: true, name: true, type: true } } }, orderBy: { startDate: 'desc' }, skip: (q.page - 1) * q.limit, take: q.limit }),
       prisma.budget.count({ where })
