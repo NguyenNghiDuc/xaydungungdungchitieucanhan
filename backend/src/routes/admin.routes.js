@@ -25,6 +25,26 @@ function databaseConnection() {
   return { host: url.hostname, port: url.port || '3306', user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), database };
 }
 
+async function pruneOldBackups() {
+  const configured = Number.parseInt(process.env.BACKUP_RETENTION_COUNT || '30', 10);
+  const keepCount = Number.isInteger(configured) ? Math.min(365, Math.max(1, configured)) : 30;
+  const entries = await readdir(backupDirectory, { withFileTypes: true });
+  const backups = await Promise.all(entries
+    .filter((entry) => entry.isFile() && backupNamePattern.test(entry.name))
+    .map(async (entry) => {
+      const file = path.join(backupDirectory, entry.name);
+      const info = await stat(file);
+      return { name: entry.name, file, modifiedAt: info.mtimeMs };
+    }));
+  backups.sort((a, b) => b.modifiedAt - a.modifiedAt);
+  const removed = [];
+  for (const backup of backups.slice(keepCount)) {
+    await unlink(backup.file);
+    removed.push(backup.name);
+  }
+  return removed;
+}
+
 async function createBackupFile(actorUserId, action = 'system.backup.create') {
   const connection = databaseConnection();
   const timestamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
@@ -51,8 +71,9 @@ async function createBackupFile(actorUserId, action = 'system.backup.create') {
     if (exitCode !== 0) throw new Error(stderr || `mysqldump exited with code ${exitCode}`);
     const info = await stat(destination);
     if (!info.size) throw new Error('mysqldump tạo file rỗng');
-    await prisma.auditLog.create({ data: { actorUserId, action, targetType: 'DatabaseBackup', targetId: name, metadata: { sizeBytes: info.size } } });
-    return { name, sizeBytes: info.size, createdAt: info.mtime.toISOString() };
+    const prunedBackups = await pruneOldBackups().catch(() => []);
+    await prisma.auditLog.create({ data: { actorUserId, action, targetType: 'DatabaseBackup', targetId: name, metadata: { sizeBytes: info.size, prunedCount: prunedBackups.length } } });
+    return { name, sizeBytes: info.size, createdAt: info.mtime.toISOString(), prunedCount: prunedBackups.length };
   } catch (error) {
     child?.kill('SIGTERM');
     await unlink(destination).catch(() => {});
