@@ -14,34 +14,21 @@ import { ollamaModelStatus } from '../services/ollama.service.js';
 const router = Router();
 
 const backupDirectory = path.resolve(process.env.BACKUP_DIR || './backups');
-const backupNamePattern = /^safespend-\\d{8}T\\d{6}Z-[a-f0-9]{8}\\.sql$/;
+const backupNamePattern = /^safespend-\d{8}T\d{6}Z-[a-f0-9]{8}\.sql$/;
+let restoreInProgress = false;
 
 function databaseConnection() {
   const url = new URL(process.env.DATABASE_URL);
   if (!['mysql:', 'mysql2:'].includes(url.protocol)) throw new Error('DATABASE_URL không phải MySQL URL');
-  const database = decodeURIComponent(url.pathname.replace(/^\\//, ''));
+  const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
   if (!database) throw new Error('DATABASE_URL thiếu tên database');
   return { host: url.hostname, port: url.port || '3306', user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), database };
 }
 
-router.get('/backups', async (_req, res, next) => {
-  try {
-    await mkdir(backupDirectory, { recursive: true, mode: 0o700 });
-    const names = (await readdir(backupDirectory)).filter((name) => backupNamePattern.test(name));
-    const items = await Promise.all(names.map(async (name) => {
-      const info = await stat(path.join(backupDirectory, name));
-      return { name, sizeBytes: info.size, createdAt: info.mtime.toISOString() };
-    }));
-    items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    res.json({ items });
-  } catch (error) { next(error); }
-});
-
-router.post('/backups', async (req, res, next) => {
-  const connection = (() => { try { return databaseConnection(); } catch { return null; } })();
-  if (!connection) return res.status(503).json({ message: 'Cấu hình DATABASE_URL không hợp lệ; không thể tạo bản sao lưu.' });
-  const timestamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\\.\\d{3}Z$/, 'Z');
-  const name = `safespend-${timestamp}-${crypto.randomUUID().slice(0, 8)}.sql`;
+async function createBackupFile(actorUserId, action = 'system.backup.create') {
+  const connection = databaseConnection();
+  const timestamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  const name = \`safespend-\${timestamp}-\${crypto.randomUUID().slice(0, 8)}.sql\`;
   const destination = path.join(backupDirectory, name);
   let child;
   try {
@@ -61,15 +48,38 @@ router.post('/backups', async (req, res, next) => {
       child.once('close', resolve);
     });
     await streamPromise;
-    if (exitCode !== 0) throw new Error(stderr || `mysqldump exited with code ${exitCode}`);
+    if (exitCode !== 0) throw new Error(stderr || \`mysqldump exited with code \${exitCode}\`);
     const info = await stat(destination);
     if (!info.size) throw new Error('mysqldump tạo file rỗng');
-    await prisma.auditLog.create({ data: { actorUserId: req.userId, action: 'system.backup.create', targetType: 'DatabaseBackup', targetId: name, metadata: { sizeBytes: info.size } } });
-    res.status(201).json({ name, sizeBytes: info.size, createdAt: info.mtime.toISOString() });
+    await prisma.auditLog.create({ data: { actorUserId, action, targetType: 'DatabaseBackup', targetId: name, metadata: { sizeBytes: info.size } } });
+    return { name, sizeBytes: info.size, createdAt: info.mtime.toISOString() };
   } catch (error) {
     child?.kill('SIGTERM');
     await unlink(destination).catch(() => {});
+    throw error;
+  }
+}
+
+router.get('/backups', async (_req, res, next) => {
+  try {
+    await mkdir(backupDirectory, { recursive: true, mode: 0o700 });
+    const names = (await readdir(backupDirectory)).filter((name) => backupNamePattern.test(name));
+    const items = await Promise.all(names.map(async (name) => {
+      const info = await stat(path.join(backupDirectory, name));
+      return { name, sizeBytes: info.size, createdAt: info.mtime.toISOString() };
+    }));
+    items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    res.json({ items });
+  } catch (error) { next(error); }
+});
+
+router.post('/backups', async (req, res, next) => {
+  try {
+    const backup = await createBackupFile(req.userId);
+    res.status(201).json(backup);
+  } catch (error) {
     if (error.code === 'ENOENT') return res.status(503).json({ message: 'Máy chủ chưa cài mysqldump; hãy cài MySQL client để bật sao lưu.' });
+    if (error instanceof TypeError || error.message?.includes('DATABASE_URL')) return res.status(503).json({ message: 'Cấu hình DATABASE_URL không hợp lệ; không thể tạo bản sao lưu.' });
     next(error);
   }
 });
@@ -79,11 +89,73 @@ router.get('/backups/:name/download', async (req, res, next) => {
     const name = req.params.name;
     if (!backupNamePattern.test(name) || path.basename(name) !== name) return res.status(400).json({ message: 'Tên bản sao lưu không hợp lệ.' });
     const file = path.join(backupDirectory, name);
-    await stat(file);
+    const info = await stat(file);
+    if (!info.isFile()) return res.status(400).json({ message: 'Bản sao lưu không hợp lệ.' });
     res.download(file, name);
   } catch (error) {
     if (error.code === 'ENOENT') return res.status(404).json({ message: 'Không tìm thấy bản sao lưu.' });
     next(error);
+  }
+});
+
+router.post('/backups/:name/restore', async (req, res, next) => {
+  const name = req.params.name;
+  if (!backupNamePattern.test(name) || path.basename(name) !== name) {
+    return res.status(400).json({ message: 'Tên bản sao lưu không hợp lệ.' });
+  }
+  const parsed = z.object({ confirmation: z.string().min(1).max(220) }).safeParse(req.body);
+  if (!parsed.success || parsed.data.confirmation !== \`RESTORE \${name}\`) {
+    return res.status(400).json({ message: \`Để xác nhận, hãy nhập chính xác: RESTORE \${name}\` });
+  }
+  if (restoreInProgress) return res.status(409).json({ message: 'Đang có một tiến trình khôi phục khác.' });
+
+  restoreInProgress = true;
+  let connection;
+  try {
+    connection = databaseConnection();
+    const file = path.join(backupDirectory, name);
+    const info = await stat(file);
+    if (!info.isFile() || info.size === 0) return res.status(400).json({ message: 'File sao lưu rỗng hoặc không hợp lệ.' });
+
+    // Always create a fresh recovery point before changing live financial data.
+    const safetyBackup = await createBackupFile(req.userId, 'system.backup.pre_restore');
+    await prisma.$disconnect();
+
+    let child;
+    try {
+      child = spawn(process.env.MYSQL_BIN || 'mysql', [
+        '--host', connection.host, '--port', String(connection.port), '--user', connection.user,
+        '--default-character-set=utf8mb4', connection.database
+      ], { env: { ...process.env, MYSQL_PWD: connection.password }, stdio: ['pipe', 'ignore', 'pipe'] });
+      let stderr = '';
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-4000); });
+      const streamPromise = pipeline(createReadStream(file), child.stdin);
+      const exitCodePromise = new Promise((resolve, reject) => {
+        child.once('error', reject);
+        child.once('close', resolve);
+      });
+      const [exitCode] = await Promise.all([exitCodePromise, streamPromise]);
+      if (exitCode !== 0) throw new Error(stderr || \`mysql exited with code \${exitCode}\`);
+    } finally {
+      await prisma.$connect().catch(() => {});
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        actorUserId: req.userId,
+        action: 'system.backup.restore',
+        targetType: 'DatabaseBackup',
+        targetId: name,
+        metadata: { safetyBackup: safetyBackup.name, sizeBytes: info.size }
+      }
+    });
+    res.json({ restored: name, safetyBackup: safetyBackup.name, message: 'Khôi phục hoàn tất. Hệ thống đã tạo bản sao lưu an toàn trước khi khôi phục.' });
+  } catch (error) {
+    if (error.code === 'ENOENT') return res.status(503).json({ message: 'Máy chủ thiếu mysql hoặc mysqldump client; chưa thể khôi phục.' });
+    next(error);
+  } finally {
+    restoreInProgress = false;
   }
 });
 
