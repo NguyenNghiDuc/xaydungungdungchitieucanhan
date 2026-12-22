@@ -68,10 +68,15 @@ export default function AdminNotifications() {
       setPage(1);
       setSearch('');
       setSearchInput('');
-      // Refresh after the server has confirmed the broadcast.
-      const refreshed = await api.get('/admin/notifications', { params: { page: 1, limit: 10 } });
-      setRows(refreshed.data.items || []);
-      setPages(refreshed.data.totalPages || 1);
+      // Refresh history separately: a failed refresh must not report a successful
+      // broadcast as failed after the server has already accepted it.
+      try {
+        const refreshed = await api.get('/admin/notifications', { params: { page: 1, limit: 10 } });
+        setRows(refreshed.data.items || []);
+        setPages(refreshed.data.totalPages || 1);
+      } catch {
+        setError('Thông báo đã gửi thành công nhưng không thể tải lại lịch sử. Vui lòng bấm Làm mới.');
+      }
     } catch (err) {
       setError(err.response?.data?.message || 'Gửi thông báo thất bại.');
     } finally {
