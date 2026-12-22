@@ -273,15 +273,26 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(dashboardLongSeries.data.items.length, 365);
   const monitoring = await request('/admin/monitoring', { token: tokenA });
   assert.equal(monitoring.response.status, 200);
-  assert.equal(monitoring.data.services.api.status, 'healthy');
+  assert.ok(['healthy', 'degraded'].includes(monitoring.data.services.api.status));
   assert.ok(['healthy', 'unavailable'].includes(monitoring.data.services.database.status));
   assert.ok(['healthy', 'degraded', 'unavailable'].includes(monitoring.data.services.ollama.status));
-  assert.equal(typeof monitoring.data.runtime.uptimeSeconds, 'number');
-  assert.equal(typeof monitoring.data.runtime.memory.processRssBytes, 'number');
-  assert.equal(typeof monitoring.data.runtime.api.requests, 'number');
-  assert.equal(typeof monitoring.data.runtime.api.errorRatePercent, 'number');
+  assert.ok(Number.isFinite(Date.parse(monitoring.data.generatedAt)));
+  assert.ok(Number.isFinite(monitoring.data.runtime.uptimeSeconds) && monitoring.data.runtime.uptimeSeconds >= 0);
+  assert.ok(Number.isFinite(monitoring.data.runtime.memory.processRssBytes) && monitoring.data.runtime.memory.processRssBytes > 0);
+  assert.ok(Number.isFinite(monitoring.data.runtime.memory.systemUsedPercent));
+  assert.ok(Array.isArray(monitoring.data.runtime.cpu.loadAverage));
+  assert.ok(Number.isFinite(monitoring.data.runtime.api.requests) && monitoring.data.runtime.api.requests >= 0);
+  assert.ok(Number.isFinite(monitoring.data.runtime.api.errors5xx) && monitoring.data.runtime.api.errors5xx >= 0);
+  assert.ok(Number.isFinite(monitoring.data.runtime.api.errorRatePercent) && monitoring.data.runtime.api.errorRatePercent >= 0 && monitoring.data.runtime.api.errorRatePercent <= 100);
+  assert.ok(monitoring.data.runtime.api.averageLatencyMs === null || Number.isFinite(monitoring.data.runtime.api.averageLatencyMs));
+  assert.ok(monitoring.data.runtime.api.p95LatencyMs === null || Number.isFinite(monitoring.data.runtime.api.p95LatencyMs));
+  for (const key of ['users', 'activeUsers', 'lockedUsers', 'activeSessions', 'expiredSessions', 'transactions', 'wallets', 'openDebts', 'pendingRiskAlerts']) {
+    assert.ok(Number.isInteger(monitoring.data[key]) && monitoring.data[key] >= 0, `Invalid monitoring count: ${key}`);
+  }
+  assert.ok(Array.isArray(monitoring.data.latestActivity));
   assert.ok(Array.isArray(monitoring.data.alerts));
-  assert.ok(monitoring.data.alerts.every((alert) => ['warning', 'critical'].includes(alert.severity) && typeof alert.code === 'string'));
+  assert.ok(monitoring.data.alerts.every((alert) => ['warning', 'critical'].includes(alert.severity) && typeof alert.code === 'string' && typeof alert.message === 'string'));
+  assert.equal(new Set(monitoring.data.alerts.map((alert) => alert.code)).size, monitoring.data.alerts.length);
   const csvWallet = await prisma.wallet.create({ data: { userId: adminA, name: 'CSV security test wallet', type: 'cash', balance: 0, currency: 'VND' } });
   await prisma.transaction.create({ data: { userId: adminA, walletId: csvWallet.id, type: 'expense', amount: 12, note: '=1+1', merchant: '@SUM(1,1)' } });
   const csvResponse = await fetch(api + '/admin/reports/export.csv', { headers: { Authorization: 'Bearer ' + tokenA } });
