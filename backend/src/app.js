@@ -55,7 +55,14 @@ app.get('/api/health', async (_req, res, next) => {
     next(error);
   }
 });
-app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, skip: () => process.env.NODE_ENV === 'test' }), authRoutes);
+app.use('/api/auth', rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 100,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { message: 'Quá nhiều yêu cầu xác thực. Vui lòng đợi một chút rồi thử lại.' },
+  skip: () => process.env.NODE_ENV === 'test'
+}), authRoutes);
 const adminRateLimit = rateLimit({
   windowMs: 60 * 1000,
   limit: 120,
