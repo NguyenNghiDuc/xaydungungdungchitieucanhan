@@ -47,6 +47,17 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.ok(Array.isArray(dashboard.data.recentActivity));
   assert.ok(dashboard.data.admins >= 2);
 
+  assert.equal((await request('/admin/roles', { token: userToken })).response.status, 403);
+  const roleOverview = await request('/admin/roles', { token: tokenA });
+  assert.equal(roleOverview.response.status, 200);
+  assert.equal(roleOverview.data.permissionModel, 'role-based');
+  assert.equal(roleOverview.data.customRolesSupported, false);
+  assert.equal(roleOverview.data.activeAdmins, 2);
+  assert.deepEqual(roleOverview.data.roles.map((role) => role.key), ['user', 'admin']);
+  assert.ok(roleOverview.data.roles.every((role) => Number.isInteger(role.count) && role.count >= 0 && typeof role.description === 'string'));
+  assert.equal((await request('/admin/users/' + normalUser + '/role', { token: tokenA, method: 'PATCH', body: { role: 'owner' } })).response.status, 400);
+  assert.equal((await request('/admin/users/' + normalUser + '/role', { token: tokenA, method: 'PATCH', body: { role: 'admin', extra: true } })).response.status, 400);
+
   const list = await request('/admin/users?search=Admin%20integration&limit=10', { token: tokenA });
   assert.equal(list.response.status, 200);
   assert.equal(list.data.total, 3);
