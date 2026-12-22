@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
 import { serialize } from '../utils/serialize.js';
+import { getRuntimeMetrics } from '../services/runtime-metrics.service.js';
+import { ollamaModelStatus } from '../services/ollama.service.js';
 
 const router = Router();
 
@@ -374,15 +376,35 @@ router.get('/reports/export.csv', async (req, res, next) => {
 router.get('/monitoring', async (_req, res, next) => {
   try {
     const now = new Date();
-    const [users, activeUsers, lockedUsers, activeSessions, expiredSessions, transactions, wallets, openDebts, pendingRiskAlerts, latestActivity] = await Promise.all([
+    const [users, activeUsers, lockedUsers, activeSessions, expiredSessions, transactions, wallets, openDebts, pendingRiskAlerts, latestActivity, database, ai] = await Promise.all([
       prisma.user.count(), prisma.user.count({ where: { status: 'active' } }), prisma.user.count({ where: { status: 'locked' } }),
       prisma.authSession.count({ where: { revokedAt: null, expiresAt: { gt: now }, user: { status: 'active' } } }),
       prisma.authSession.count({ where: { revokedAt: null, expiresAt: { lte: now } } }),
       prisma.transaction.count(), prisma.wallet.count(), prisma.debt.count({ where: { status: { in: ['open', 'overdue'] } } }),
       prisma.riskAlert.count({ where: { status: 'pending' } }),
-      prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 10, include: { actor: { select: { name: true, email: true } } } })
+      prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 10, include: { actor: { select: { name: true, email: true } } } }),
+      (async () => {
+        const started = Date.now();
+        try {
+          await prisma.$queryRaw`SELECT 1`;
+          return { status: 'healthy', latencyMs: Date.now() - started };
+        } catch (error) {
+          return { status: 'unavailable', latencyMs: Date.now() - started, message: 'Không truy vấn được MySQL.' };
+        }
+      })(),
+      ollamaModelStatus().catch(() => ({ available: false, reachable: false, state: 'internal_error', message: 'Không lấy được trạng thái Ollama.' }))
     ]);
-    res.json({ generatedAt: now, users, activeUsers, lockedUsers, activeSessions, expiredSessions, transactions, wallets, openDebts, pendingRiskAlerts, latestActivity: serialize(latestActivity) });
+    res.json({
+      generatedAt: now,
+      services: {
+        api: { status: 'healthy' },
+        database,
+        ollama: { status: ai.available ? 'healthy' : ai.reachable ? 'degraded' : 'unavailable', state: ai.state, model: ai.model || null, message: ai.message }
+      },
+      runtime: getRuntimeMetrics(),
+      users, activeUsers, lockedUsers, activeSessions, expiredSessions, transactions, wallets, openDebts, pendingRiskAlerts,
+      latestActivity: serialize(latestActivity)
+    });
   } catch (error) { next(error); }
 });
 router.get('/notifications', async (req, res, next) => {
