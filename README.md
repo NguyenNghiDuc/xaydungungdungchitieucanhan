@@ -6,6 +6,8 @@ Xem [hướng dẫn 8 chức năng web và cách nâng cấp](docs/web-features.
 
 Xem [hướng dẫn giao dịch, trả góp, thẻ tín dụng và ngoại tệ](docs/finance-workspace.md) để cập nhật cơ sở dữ liệu và sử dụng các chức năng quản lý tài chính trên web.
 
+Xem [hướng dẫn tích hợp chuyển khoản qua đối tác thanh toán](docs/payment-provider.md) để biết trạng thái hiện tại, cấu hình fail-closed và hợp đồng adapter.
+
 Xem [hướng dẫn phần 2 và cách nâng cấp](docs/web-part-two.md) để quản lý gói đăng ký, chuyển ngân sách, phân loại tự động, dùng ví gia đình, ghi ngoại tuyến, tham gia thử thách tiết kiệm và cài ứng dụng web.
 
 Xem [hướng dẫn quản trị phần 3](docs/web-part-three.md) để phân công hỗ trợ, xem hoạt động theo ngày, gửi thông báo theo nhóm, bật tắt chức năng và quản lý bảo trì.

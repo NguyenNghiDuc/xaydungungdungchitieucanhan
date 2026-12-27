@@ -32,6 +32,19 @@ enum WalletType {
   ewallet
 }
 
+enum TransferStatus {
+  PENDING
+  PROCESSING
+  SUCCESS
+  FAILED
+  REVERSED
+}
+
+enum PaymentEnvironment {
+  SANDBOX
+  PRODUCTION
+}
+
 enum BudgetPeriod {
   monthly
   weekly
@@ -281,20 +294,49 @@ model WalletTransfer {
   fromWalletId           String
   toWalletId             String?
   destinationBankName    String?
-  destinationBankBin     String?
+  destinationBankCode    String?  @db.VarChar(64)
+  destinationBankBin     String?  @db.VarChar(6)
   destinationAccount     String?
   destinationAccountName String?
   amount                 Decimal  @db.Decimal(15, 2)
   note                   String?
+  status                 TransferStatus @default(SUCCESS)
+  providerName           String?  @db.VarChar(64)
+  providerReference      String?  @db.VarChar(191)
+  idempotencyKey         String?  @db.VarChar(128)
+  requestFingerprint     String?  @db.Char(64)
+  environment            PaymentEnvironment?
+  failureCode            String?  @db.VarChar(80)
+  failureMessage         String?  @db.VarChar(240)
   transferredAt          DateTime @default(now())
   createdAt              DateTime @default(now())
+  processingStartedAt    DateTime?
+  processedAt            DateTime?
+  lastReconciledAt       DateTime?
+  reversedAt             DateTime?
   user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   fromWallet             Wallet   @relation("TransferFrom", fields: [fromWalletId], references: [id], onDelete: Restrict)
   toWallet               Wallet?  @relation("TransferTo", fields: [toWalletId], references: [id], onDelete: Restrict)
 
+  @@unique([userId, idempotencyKey])
+  @@unique([providerName, providerReference])
   @@index([userId, transferredAt])
+  @@index([providerName, status, createdAt])
   @@index([fromWalletId])
   @@index([toWalletId])
+}
+
+model PaymentWebhookReceipt {
+  id             String          @id @default(cuid())
+  providerName   String          @db.VarChar(64)
+  eventId        String          @db.VarChar(191)
+  transferId     String?         @db.VarChar(191)
+  status         TransferStatus?
+  receivedAt     DateTime        @default(now())
+  processedAt    DateTime?
+
+  @@unique([providerName, eventId])
+  @@index([transferId, receivedAt])
 }
 
 model RecurringTransaction {

@@ -27,6 +27,7 @@ import calendarRoutes from './routes/calendar.routes.js';
 import pushRoutes from './routes/push.routes.js';
 import forecastRoutes from './routes/forecast.routes.js';
 import financialHealthRoutes from './routes/financial-health.routes.js';
+import paymentRoutes, { webhookRouter as paymentWebhookRoutes } from './routes/payment.routes.js';
 
 const app = express();
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
@@ -42,6 +43,7 @@ app.use(cors({
     return callback(null, false);
   }
 }));
+app.use('/api/webhooks/payments', express.raw({ type: 'application/json', limit: '256kb' }), paymentWebhookRoutes);
 app.use(express.json({ limit: '1mb' }));
 app.use(runtimeMetricsMiddleware);
 
@@ -77,6 +79,7 @@ app.use('/api/tickets', verifiedEmailRequired, ticketsRoutes);
 app.use('/api/trash', verifiedEmailRequired, trashRoutes);
 app.use('/api', financeRoutes);
 app.use('/api', workspaceRoutes);
+app.use('/api/payments', paymentRoutes);
 app.use('/api', receiptsRoutes);
 app.use('/api', assetsRoutes);
 app.use('/api', groupsRoutes);

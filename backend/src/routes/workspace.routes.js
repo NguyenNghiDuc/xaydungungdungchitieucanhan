@@ -81,44 +81,11 @@ router.post('/wallets/transfers', verifiedEmailRequired, async (req, res, next) 
   } catch (error) { next(error); }
 });
 
-router.post('/wallets/external-transfers', verifiedEmailRequired, async (req, res, next) => {
-  try {
-    const data = z.object({
-      fromWalletId: z.string().min(1),
-      bankName: z.string().trim().min(2).max(80),
-      bankBin: z.string().regex(/^[0-9]{6}$/),
-      accountNumber: z.string().regex(/^[0-9]{4,19}$/),
-      accountName: z.string().trim().min(2).max(100),
-      amount,
-      note: optionalText(180)
-    }).strict().parse(req.body);
-    const wallet = await ownedWallet(req.userId, data.fromWalletId);
-    if (!wallet) return res.status(404).json({ message: 'Không tìm thấy ví chuyển thuộc tài khoản.' });
-    if (wallet.currency !== 'VND') return res.status(400).json({ message: 'Chuyển VietQR chỉ hỗ trợ ví có đơn vị VND.' });
-
-    const transfer = await prisma.$transaction(async (tx) => {
-      const debited = await tx.wallet.updateMany({
-        where: { id: wallet.id, userId: req.userId, currency: 'VND', balance: { gte: data.amount } },
-        data: { balance: { decrement: data.amount } }
-      });
-      if (!debited.count) throw Object.assign(new Error('Số dư ví không đủ.'), { status: 409 });
-      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: wallet.id });
-      return tx.walletTransfer.create({
-        data: {
-          user: { connect: { id: req.userId } },
-          fromWallet: { connect: { id: wallet.id } },
-          destinationBankName: data.bankName,
-          destinationBankBin: data.bankBin,
-          destinationAccount: data.accountNumber,
-          destinationAccountName: data.accountName,
-          amount: data.amount,
-          note: data.note
-        },
-        include: { fromWallet: true, toWallet: true }
-      });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    res.status(201).json(serialize(transfer));
-  } catch (error) { next(error); }
+router.post('/wallets/external-transfers', verifiedEmailRequired, (_req, res) => {
+  res.status(410).json({
+    code: 'PAYMENT_PROVIDER_REQUIRED',
+    message: 'Xác nhận chuyển khoản thủ công đã bị tắt. Hãy dùng luồng thanh toán qua đối tác đã cấu hình.'
+  });
 });
 
 router.get('/wallets/transfers', async (req, res, next) => {
