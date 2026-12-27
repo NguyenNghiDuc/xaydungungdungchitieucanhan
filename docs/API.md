@@ -55,6 +55,7 @@ Các endpoint có thao tác tạo/sửa/xóa dùng JSON và kiểm tra input b�
 | GET, POST | `/wallets` | Danh sách/tạo ví |
 | PUT, DELETE | `/wallets/:id` | Sửa/xóa ví |
 | POST | `/wallets/transfers` | Chuyển tiền giữa hai ví |
+| POST | `/wallets/external-transfers` | Ghi nhận khoản VietQR đã được người dùng chuyển từ app ngân hàng |
 | GET | `/wallets/transfers` | Lịch sử chuyển tiền |
 | POST | `/wallets/:id/adjustments` | Điều chỉnh số dư có ghi nhận giao dịch |
 | GET, POST | `/categories` | Danh sách/tạo danh mục |
@@ -64,6 +65,8 @@ Các endpoint có thao tác tạo/sửa/xóa dùng JSON và kiểm tra input b�
 | PUT, DELETE | `/transactions/:id` | Sửa/xóa giao dịch |
 | POST | `/transactions/check-duplicate` | Kiểm tra giao dịch có khả năng trùng |
 | POST | `/transactions/risk-check` | Kiểm tra số tiền bất thường, giao dịch trùng và tần suất giao dịch trước khi lưu |
+
+`/wallets/external-transfers` chỉ ghi nhận khoản người dùng xác nhận đã chuyển qua ứng dụng ngân hàng; SafeSpend tạo VietQR ở trình duyệt nhưng không gửi lệnh tới ngân hàng và không xác minh giao dịch đã hoàn tất.
 | GET, POST | `/budgets` | Danh sách/tạo ngân sách |
 | PUT, DELETE | `/budgets/:id` | Sửa/xóa ngân sách |
 

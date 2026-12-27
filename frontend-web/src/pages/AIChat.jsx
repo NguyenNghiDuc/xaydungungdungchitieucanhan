@@ -11,10 +11,11 @@ const suggestions = [
   'Hãy giúp tôi lập kế hoạch tiết kiệm trong 3 tháng tới.',
   'Đánh giá các khoản nợ và đề xuất thứ tự thanh toán.'
 ];
+const initialMessage = 'Xin chào bạn! Bạn cần mình hỗ trợ điều gì về tài chính hôm nay? Mình có thể giúp bạn theo dõi thu chi, số dư ví, ngân sách, mục tiêu tiết kiệm, khoản nợ và dòng tiền.';
 
 export default function AIChat() {
   const money = usePrivateMoney(formatMoney);
-  const [messages, setMessages] = useState([{ role: 'assistant', text: 'Xin chào! Rất vui được đồng hành cùng bạn. Bạn muốn xem tình hình tài chính của mình như thế nào hôm nay? Mình có thể giúp bạn kiểm tra tổng quan thu chi, số dư ví, ngân sách, mục tiêu tiết kiệm, các khoản nợ hoặc dự báo dòng tiền.' }]);
+  const [messages, setMessages] = useState([{ role: 'assistant', text: initialMessage }]);
   const [text, setText] = useState('');
   const [historySearch, setHistorySearch] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -132,7 +133,7 @@ export default function AIChat() {
 
   const newConversation = () => {
     setConversationId(null);
-    setMessages([{ role: 'assistant', text: 'Xin chào! Rất vui được đồng hành cùng bạn. Bạn muốn xem tình hình tài chính của mình như thế nào hôm nay? Mình có thể giúp bạn kiểm tra tổng quan thu chi, số dư ví, ngân sách, mục tiêu tiết kiệm, các khoản nợ hoặc dự báo dòng tiền.' }]);
+    setMessages([{ role: 'assistant', text: initialMessage }]);
     setText('');
     setPageError('');
   };

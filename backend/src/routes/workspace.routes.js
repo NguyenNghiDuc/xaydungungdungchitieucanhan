@@ -81,6 +81,46 @@ router.post('/wallets/transfers', verifiedEmailRequired, async (req, res, next) 
   } catch (error) { next(error); }
 });
 
+router.post('/wallets/external-transfers', verifiedEmailRequired, async (req, res, next) => {
+  try {
+    const data = z.object({
+      fromWalletId: z.string().min(1),
+      bankName: z.string().trim().min(2).max(80),
+      bankBin: z.string().regex(/^[0-9]{6}$/),
+      accountNumber: z.string().regex(/^[0-9]{4,19}$/),
+      accountName: z.string().trim().min(2).max(100),
+      amount,
+      note: optionalText(180)
+    }).strict().parse(req.body);
+    const wallet = await ownedWallet(req.userId, data.fromWalletId);
+    if (!wallet) return res.status(404).json({ message: 'Không tìm thấy ví chuyển thuộc tài khoản.' });
+    if (wallet.currency !== 'VND') return res.status(400).json({ message: 'Chuyển VietQR chỉ hỗ trợ ví có đơn vị VND.' });
+
+    const transfer = await prisma.$transaction(async (tx) => {
+      const debited = await tx.wallet.updateMany({
+        where: { id: wallet.id, userId: req.userId, currency: 'VND', balance: { gte: data.amount } },
+        data: { balance: { decrement: data.amount } }
+      });
+      if (!debited.count) throw Object.assign(new Error('Số dư ví không đủ.'), { status: 409 });
+      await notifyLowWalletBalance(tx, { userId: req.userId, walletId: wallet.id });
+      return tx.walletTransfer.create({
+        data: {
+          user: { connect: { id: req.userId } },
+          fromWallet: { connect: { id: wallet.id } },
+          destinationBankName: data.bankName,
+          destinationBankBin: data.bankBin,
+          destinationAccount: data.accountNumber,
+          destinationAccountName: data.accountName,
+          amount: data.amount,
+          note: data.note
+        },
+        include: { fromWallet: true, toWallet: true }
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    res.status(201).json(serialize(transfer));
+  } catch (error) { next(error); }
+});
+
 router.get('/wallets/transfers', async (req, res, next) => {
   try {
     const page = z.coerce.number().int().min(1).default(1).parse(req.query.page);
@@ -107,6 +147,9 @@ router.delete('/wallets/transfers/:id', async (req, res, next) => {
         include: { fromWallet: true, toWallet: true }
       });
       if (!transfer) throw Object.assign(new Error('Giao dịch chuyển tiền không tồn tại'), { status: 404 });
+      if (!transfer.toWalletId || !transfer.toWallet) {
+        throw Object.assign(new Error('Chuyển khoản ngân hàng đã xác nhận không thể hoàn tác trong ứng dụng. Hãy xử lý hoàn tiền qua ngân hàng.'), { status: 409 });
+      }
       if (transfer.fromWallet.userId !== req.userId || transfer.toWallet.userId !== req.userId
         || transfer.fromWallet.currency !== transfer.toWallet.currency) {
         throw Object.assign(new Error('Thông tin ví của giao dịch không hợp lệ; không thể hoàn tác.'), { status: 409 });

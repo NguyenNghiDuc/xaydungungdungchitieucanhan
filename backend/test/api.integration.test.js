@@ -943,6 +943,50 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   const doubleTransferReversal = await request(`/wallets/transfers/${transfer.data.id}`, { token: tokenA, method: 'DELETE' });
   assert.equal(doubleTransferReversal.response.status, 404);
 
+  const externalTransfer = await request('/wallets/external-transfers', {
+    token: tokenA,
+    method: 'POST',
+    body: {
+      fromWalletId: walletA.id,
+      bankName: 'Vietcombank',
+      bankBin: '970436',
+      accountNumber: '0123456789',
+      accountName: 'NGUYEN VAN A',
+      amount: 75,
+      note: 'VietQR integration test'
+    }
+  });
+  assert.equal(externalTransfer.response.status, 201);
+  assert.equal(externalTransfer.data.destinationBankName, 'Vietcombank');
+  assert.equal(externalTransfer.data.destinationAccount, '0123456789');
+  const externalBalance = await request('/wallets', { token: tokenA });
+  assert.equal(Number(externalBalance.data.find((wallet) => wallet.id === walletA.id).balance), 925);
+  const externalReversal = await request(`/wallets/transfers/${externalTransfer.data.id}`, { token: tokenA, method: 'DELETE' });
+  assert.equal(externalReversal.response.status, 409);
+  const invalidExternalAccount = await request('/wallets/external-transfers', {
+    token: tokenA,
+    method: 'POST',
+    body: {
+      fromWalletId: walletA.id,
+      bankName: 'Vietcombank',
+      bankBin: '970436',
+      accountNumber: 'not-an-account',
+      accountName: 'NGUYEN VAN A',
+      amount: 10
+    }
+  });
+  assert.equal(invalidExternalAccount.response.status, 400);
+
+  const walletTopUp = await request(`/wallets/${walletA.id}/adjustments`, {
+    token: tokenA,
+    method: 'POST',
+    body: { type: 'income', amount: 125, note: 'Nạp tiền vào ví' }
+  });
+  assert.equal(walletTopUp.response.status, 201);
+  assert.equal(walletTopUp.data.type, 'income');
+  const balanceAfterTopUp = await request('/wallets', { token: tokenA });
+  assert.equal(Number(balanceAfterTopUp.data.find((wallet) => wallet.id === walletA.id).balance), 1050);
+
   const logout = await request('/auth/logout', { token: tokenA, method: 'POST' });
   assert.equal(logout.response.status, 204);
   const revokedAccess = await request('/dashboard', { token: tokenA });

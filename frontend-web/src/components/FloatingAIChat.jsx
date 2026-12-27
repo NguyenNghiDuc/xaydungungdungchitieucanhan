@@ -3,7 +3,7 @@ import { Bot, X, Send, Maximize2, Sparkles, MessageCircle, LoaderCircle, Refresh
 import { Link } from 'react-router-dom';
 import { api } from '../services/api';
 
-const initialMessage = 'Xin chào! Rất vui được đồng hành cùng bạn. Bạn muốn xem tình hình tài chính của mình như thế nào hôm nay? Mình có thể giúp bạn kiểm tra thu chi, số dư ví, ngân sách, tiết kiệm, khoản nợ và dòng tiền.';
+const initialMessage = 'Xin chào bạn! Bạn cần mình hỗ trợ điều gì về tài chính hôm nay? Mình có thể giúp bạn theo dõi thu chi, số dư ví, ngân sách, mục tiêu tiết kiệm, khoản nợ và dòng tiền.';
 const REQUEST_TIMEOUT = 210000;
 
 function describeError(error) {

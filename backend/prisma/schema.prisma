@@ -276,17 +276,21 @@ model TwoFactorCode {
 }
 
 model WalletTransfer {
-  id            String   @id @default(cuid())
-  userId        String
-  fromWalletId  String
-  toWalletId    String
-  amount        Decimal  @db.Decimal(15, 2)
-  note          String?
-  transferredAt DateTime @default(now())
-  createdAt     DateTime @default(now())
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  fromWallet    Wallet   @relation("TransferFrom", fields: [fromWalletId], references: [id], onDelete: Restrict)
-  toWallet      Wallet   @relation("TransferTo", fields: [toWalletId], references: [id], onDelete: Restrict)
+  id                     String   @id @default(cuid())
+  userId                 String
+  fromWalletId           String
+  toWalletId             String?
+  destinationBankName    String?
+  destinationBankBin     String?
+  destinationAccount     String?
+  destinationAccountName String?
+  amount                 Decimal  @db.Decimal(15, 2)
+  note                   String?
+  transferredAt          DateTime @default(now())
+  createdAt              DateTime @default(now())
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fromWallet             Wallet   @relation("TransferFrom", fields: [fromWalletId], references: [id], onDelete: Restrict)
+  toWallet               Wallet?  @relation("TransferTo", fields: [toWalletId], references: [id], onDelete: Restrict)
 
   @@index([userId, transferredAt])
   @@index([fromWalletId])
