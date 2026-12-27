@@ -21,6 +21,14 @@ import Calendar from './pages/Calendar';
 import Recurring from './pages/Recurring';
 import Transfers from './pages/Transfers';
 
+import Support from './pages/Support';
+import AdminReports from './pages/Admin/AdminReports';
+
+function Operations() {
+  const { user } = useAuth();
+  return user.role === 'operator' ? <AdminReports summaryOnly /> : <Navigate to="/dashboard" replace />;
+}
+
 function Protected({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="grid min-h-screen place-items-center">Đang tải...</div>;
@@ -49,6 +57,8 @@ export default function App() {
       <Route path="/reports" element={<Reports />} />
       <Route path="/notifications" element={<Notifications />} />
       <Route path="/ai" element={<AIChat />} />
+      <Route path="/support" element={<Support />} />
+      <Route path="/operations" element={<Operations />} />
       <Route path="/settings" element={<Settings />} />
       <Route path="/admin/*" element={<Admin />} />
     </Route>

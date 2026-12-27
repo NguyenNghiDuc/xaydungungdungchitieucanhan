@@ -1,10 +1,12 @@
+import { usePrivateMoney } from '../contexts/Privacy';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { api } from '../services/api';
 import '../styles/Assets.css';
-const money = (v, currency = 'VND') => new Intl.NumberFormat('vi-VN',{style:'currency',currency}).format(v||0);
+const formatMoney = (v, currency = 'VND') => new Intl.NumberFormat('vi-VN',{style:'currency',currency}).format(v||0);
 const blank = {name:'',kind:'other',currentValue:'',note:''};
 export default function Assets(){
+  const money = usePrivateMoney(formatMoney);
  const [data,setData]=useState({items:[],total:0}),[wallets,setWallets]=useState([]),[debts,setDebts]=useState({payable:0,receivable:0}),[form,setForm]=useState(blank),[open,setOpen]=useState(false),[error,setError]=useState('');
  const load=async()=>{try{const [a,w,d]=await Promise.all([api.get('/assets'),api.get('/wallets'),api.get('/debts')]);setData(a.data);setWallets(w.data);setDebts(d.data.totals)}catch(e){setError(e.response?.data?.message||'Không thể tải tài sản')}};
  useEffect(()=>{load()},[]);

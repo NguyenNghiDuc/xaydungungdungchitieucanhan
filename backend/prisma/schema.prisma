@@ -41,6 +41,8 @@ enum BudgetPeriod {
 enum UserRole {
   user
   admin
+  operator
+  support
 }
 
 enum AccountStatus {
@@ -73,6 +75,10 @@ enum DebtStatus {
 }
 
 model User {
+  googleSub             String?                 @unique
+  deletedTransactions   DeletedTransaction[]
+  tickets               Ticket[]
+  memberships           ExpenseGroupMember[]
   id                    String                  @id @default(cuid())
   name                  String
   email                 String                  @unique
@@ -483,6 +489,8 @@ model Asset {
 }
 
 model ExpenseGroup {
+  balance     Decimal              @default(0) @db.Decimal(15, 2)
+  entries     GroupEntry[]
   id          String               @id @default(cuid())
   ownerUserId String
   name        String
@@ -496,6 +504,9 @@ model ExpenseGroup {
 }
 
 model ExpenseGroupMember {
+  userId    String?
+  user      User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  accepted  Boolean            @default(false)
   id        String             @id @default(cuid())
   groupId   String
   name      String
@@ -505,6 +516,7 @@ model ExpenseGroupMember {
   paidExpenses GroupExpense[]
 
   @@unique([groupId, name])
+  @@unique([groupId, userId])
   @@index([groupId])
 }
 
@@ -571,4 +583,60 @@ model RiskAlert {
 
   @@unique([userId, fingerprint])
   @@index([userId, status, createdAt])
+}
+
+model GroupEntry {
+  id        String          @id @default(cuid())
+  groupId   String
+  group     ExpenseGroup    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  actor     String
+  type      TransactionType
+  amount    Decimal         @db.Decimal(15, 2)
+  note      String          @db.VarChar(255)
+  createdAt DateTime        @default(now())
+
+  @@index([groupId, createdAt])
+}
+
+model DeletedTransaction {
+  id        String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  snapshot  Json
+  deletedAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([userId, deletedAt])
+  @@index([expiresAt])
+}
+
+enum TicketStatus {
+  open
+  replied
+  closed
+}
+
+model Ticket {
+  id        String          @id @default(cuid())
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   String          @db.VarChar(150)
+  status    TicketStatus    @default(open)
+  messages  TicketMessage[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([userId, updatedAt])
+  @@index([updatedAt])
+}
+
+model TicketMessage {
+  id        String   @id @default(cuid())
+  ticketId  String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  text      String   @db.Text
+  fromStaff Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
 }

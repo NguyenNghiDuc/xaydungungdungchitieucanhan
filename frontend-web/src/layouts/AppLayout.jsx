@@ -1,10 +1,11 @@
+import { PrivacyProvider, PrivacyToggle } from '../contexts/Privacy';
 import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, WalletCards, ArrowLeftRight, PiggyBank, Bot, LogOut,
   User, Tags, Goal, HandCoins, Bell, FileChartColumn, Settings as SettingsIcon,
   Shield, CalendarDays, Users, Repeat, Landmark, Menu, X, ChevronLeft,
-  ChevronRight, Sparkles
+  ChevronRight, Sparkles, LifeBuoy
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import FloatingAIChat from '../components/FloatingAIChat';
@@ -43,6 +44,7 @@ const navigationGroups = [
     items: [
       ['/notifications', Bell, 'Thông báo'],
       ['/ai', Bot, 'Trợ lý AI'],
+      ['/support', LifeBuoy, 'Trung tâm hỗ trợ'],
       ['/settings', SettingsIcon, 'Cài đặt'],
     ],
   },
@@ -82,6 +84,7 @@ export default function AppLayout() {
   const closeMobile = () => setMobileOpen(false);
 
   return (
+    <PrivacyProvider key={user.id} userId={user.id}>
     <div className="min-h-screen bg-[#f6f8f7] lg:flex">
       {mobileOpen && <button aria-label="Đóng menu" onClick={closeMobile} className="fixed inset-0 z-40 bg-slate-950/45 backdrop-blur-[2px] lg:hidden" />}
       <aside className={`safespend-sidebar fixed inset-y-0 left-0 z-50 flex w-[286px] flex-col border-r border-white/[0.07] bg-[#073f32] px-3.5 pb-4 pt-5 text-white shadow-2xl shadow-emerald-950/20 transition-[width,transform] duration-300 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:shadow-none ${collapsed ? 'lg:w-[88px]' : 'lg:w-[286px]'} ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
@@ -107,6 +110,7 @@ export default function AppLayout() {
               </div>
             </section>
           ))}
+          {user?.role === 'operator' && <SidebarLink to="/operations" Icon={Shield} label="Báo cáo vận hành" collapsed={collapsed} onNavigate={closeMobile} />}
           {user?.role === 'admin' && (
             <section className="border-t border-white/10 pt-4">
               {!collapsed && <h2 className="mb-2.5 px-3 text-[9px] font-extrabold uppercase tracking-[0.19em] text-emerald-200/55">Hệ thống</h2>}
@@ -114,6 +118,7 @@ export default function AppLayout() {
             </section>
           )}
         </nav>
+        <div className="flex justify-center text-emerald-50"><PrivacyToggle compact={collapsed} /></div>
 
         <div className="my-3 h-px bg-gradient-to-r from-white/15 via-white/10 to-transparent" />
         <div className={`flex items-center gap-2.5 rounded-2xl border border-white/[0.09] bg-white/[0.055] p-2.5 transition-colors hover:bg-white/[0.085] ${collapsed ? 'lg:justify-center lg:px-1.5' : ''}`}>
@@ -128,11 +133,12 @@ export default function AppLayout() {
         <header className="sticky top-0 z-30 flex h-[66px] items-center justify-between border-b border-slate-200/70 bg-white/90 px-4 backdrop-blur-xl md:px-7 lg:hidden">
           <button onClick={() => setMobileOpen(true)} aria-label="Mở menu" className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-700"><Menu size={20} /></button>
           <button onClick={() => navigate('/dashboard')} className="font-extrabold tracking-tight text-emerald-900">SafeSpend</button>
-          <div className="h-10 w-10" />
+          <PrivacyToggle compact />
         </header>
         <main className="min-w-0 p-4 md:p-7 xl:p-9"><div className="mx-auto w-full max-w-[1600px]"><Outlet /></div></main>
       </div>
       <FloatingAIChat />
     </div>
+    </PrivacyProvider>
   );
 }

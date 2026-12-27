@@ -1,3 +1,4 @@
+import { googleEnabled, issueNonce, verifyGoogle } from '../services/google.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
@@ -31,7 +32,7 @@ const avatarUpload = multer({
 });
 
 const refreshHash = (token) => crypto.createHash('sha256').update(token).digest('hex');
-const userShape = (user) => ({ id: user.id, name: user.name, email: user.email, avatar: user.avatar, phoneNumber: user.phoneNumber, role: user.role, emailVerifiedAt: user.emailVerifiedAt, twoFactorEnabled: Boolean(user.twoFactorEnabled) });
+const userShape = (user) => ({ googleLinked: Boolean(user.googleSub), id: user.id, name: user.name, email: user.email, avatar: user.avatar, phoneNumber: user.phoneNumber, role: user.role, emailVerifiedAt: user.emailVerifiedAt, twoFactorEnabled: Boolean(user.twoFactorEnabled) });
 
 function createAccessToken(user, sessionId) {
   return jwt.sign({ sub: user.id, sid: sessionId }, process.env.JWT_SECRET, {
@@ -103,6 +104,65 @@ async function sendEmailVerification(user) {
   await createOtp(user, 'emailVerificationCode', 'Xác thực email SafeSpend');
 }
 
+function createAccount(fields) {
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.user.create({ data: fields });
+    await tx.wallet.create({ data: { userId: created.id, name: 'Ví chính', type: 'cash', balance: 0 } });
+    const defaults = await tx.defaultCategory.findMany({ where: { isActive: true } });
+    const categories = defaults.length ? defaults : DEFAULT_CATEGORIES;
+    await tx.category.createMany({
+      data: categories.map((category) => ({
+        userId: created.id,
+        name: category.name,
+        type: category.type,
+        icon: category.icon,
+        color: category.color,
+        isDefault: true
+      }))
+    });
+    return created;
+  });
+}
+
+async function finishLogin(user, req, res, next) {
+  if (user.status !== 'active') return res.status(403).json({ message: 'Tài khoản đã bị khóa' });
+  if (user.twoFactorEnabled) {
+    return sendLimit(req, res, error => {
+      if (error) return next(error);
+      sendLoginChallenge(user, res).catch(next);
+    });
+  }
+  sendSession(req, res, await createSession(user, req, { detectNewDevice: true }));
+}
+
+router.post('/google/nonce', googleEnabled, issueNonce);
+router.post('/google/link', googleEnabled, authRequired, verifiedEmailRequired, loginLimit, verifyGoogle, async (req, res, next) => {
+  try {
+    const result = await prisma.user.updateMany({
+      where: { id: req.userId, email: req.google.email, googleSub: null },
+      data: { googleSub: req.google.googleSub }
+    });
+    if (!result.count) return res.status(409).json({ message: 'Hãy chọn cùng email với tài khoản chưa liên kết.' });
+    res.json({ googleLinked: true });
+  } catch (error) { next(error); }
+});
+
+router.post('/google', googleEnabled, loginLimit, verifyGoogle, async (req, res, next) => {
+  try {
+    const { googleSub, email } = req.google;
+    let user = await prisma.user.findUnique({ where: { googleSub } });
+    if (!user) {
+      if (await prisma.user.findUnique({ where: { email } })) {
+        return res.status(409).json({ message: 'Email đã đăng ký. Hãy đăng nhập bằng mật khẩu rồi liên kết Google trong Cài đặt.' });
+      }
+      const password = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
+      user = await createAccount({ ...req.google, password, emailVerifiedAt: new Date() });
+    }
+    if (user.email !== email) return res.status(403).json({ message: 'Email Google đã thay đổi. Hãy dùng mật khẩu SafeSpend.' });
+    return await finishLogin(user, req, res, next);
+  } catch (error) { next(error); }
+});
+
 router.post('/register', sendLimit, async (req, res, next) => {
   try {
     const data = z.object({
@@ -115,23 +175,7 @@ router.post('/register', sendLimit, async (req, res, next) => {
       return res.status(409).json({ message: 'Email đã được sử dụng' });
     }
     const password = await bcrypt.hash(data.password, 12);
-    const user = await prisma.$transaction(async (tx) => {
-      const created = await tx.user.create({ data: { name: data.name, email, password } });
-      await tx.wallet.create({ data: { userId: created.id, name: 'Ví chính', type: 'cash', balance: 0 } });
-      const defaults = await tx.defaultCategory.findMany({ where: { isActive: true } });
-      const categories = defaults.length ? defaults : DEFAULT_CATEGORIES;
-      await tx.category.createMany({
-        data: categories.map((category) => ({
-          userId: created.id,
-          name: category.name,
-          type: category.type,
-          icon: category.icon,
-          color: category.color,
-          isDefault: true
-        }))
-      });
-      return created;
-    });
+    const user = await createAccount({ name: data.name, email, password });
     let verificationSent = true;
     try { await sendEmailVerification(user); }
     catch (error) {
@@ -207,14 +251,7 @@ router.post('/login', loginLimit, async (req, res, next) => {
       }
       return res.status(401).json({ message: 'Email hoặc mật khẩu không đúng' });
     }
-    if (user.status !== 'active') return res.status(403).json({ message: 'Tài khoản đã bị khóa' });
-    if (user.twoFactorEnabled) {
-      return sendLimit(req, res, error => {
-        if (error) return next(error);
-        sendLoginChallenge(user, res).catch(next);
-      });
-    }
-    sendSession(req, res, await createSession(user, req, { detectNewDevice: true }));
+    return await finishLogin(user, req, res, next);
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Dữ liệu không hợp lệ' });
     next(error);
@@ -610,7 +647,11 @@ router.delete('/me', authRequired, async (req, res, next) => {
     if (!user || !(await bcrypt.compare(password, user.password))) {
       return res.status(400).json({ message: 'Mật khẩu không đúng' });
     }
-    await prisma.user.delete({ where: { id: user.id } });
+    // Remove bills first because their payer references a member with ON DELETE RESTRICT.
+    await prisma.$transaction([
+      prisma.groupExpense.deleteMany({ where: { group: { ownerUserId: user.id } } }),
+      prisma.user.delete({ where: { id: user.id } })
+    ]);
     clearRefreshCookie(req, res);
     res.status(204).end();
   } catch (error) {

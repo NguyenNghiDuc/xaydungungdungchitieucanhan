@@ -42,6 +42,7 @@ export function AuthProvider({ children }) {
     }
     return data;
   };
+  const googleLogin = credential => authenticate('/auth/google', { credential });
   const login = (email, password) => authenticate('/auth/login', { email, password });
   const verifyTwoFactorLogin = (challengeToken, code) => authenticate('/auth/login/2fa/verify', { challengeToken, code });
   const register = ({ name, email, password }) => authenticate('/auth/register', { name, email, password });
@@ -63,6 +64,6 @@ export function AuthProvider({ children }) {
     </main>
   );
   if (loading) return <div role="status" className="grid min-h-screen place-items-center">Đang tải...</div>;
-  return <AuthContext.Provider value={{ user, loading, login, verifyTwoFactorLogin, register, logout, updateUser }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, login, googleLogin, verifyTwoFactorLogin, register, logout, updateUser }}>{children}</AuthContext.Provider>;
 }
 export const useAuth = () => useContext(AuthContext);

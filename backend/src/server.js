@@ -20,6 +20,7 @@ const server = app.listen(port, () => {
 });
 const scheduler = setInterval(async () => {
   try {
+    await prisma.deletedTransaction.deleteMany({ where: { expiresAt: { lte: new Date() } } });
     const recurringRuns = await runDueRecurringTransactions();
     const debtReminders = await runDebtReminders();
     const goalReminders = await runGoalReminders();

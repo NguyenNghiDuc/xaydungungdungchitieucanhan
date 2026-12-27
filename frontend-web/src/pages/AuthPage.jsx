@@ -1,3 +1,4 @@
+import GoogleButton from '../components/GoogleButton';
 import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, ShieldCheck, WalletCards, Sparkles, LockKeyhole, Mail, UserRound } from 'lucide-react';
@@ -15,7 +16,7 @@ export default function AuthPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState('');
-  const { user, login, verifyTwoFactorLogin, register } = useAuth();
+  const { user, login, googleLogin, verifyTwoFactorLogin, register } = useAuth();
 
   if (user) return <Navigate to={user.emailVerifiedAt ? '/dashboard' : '/verify-email'} replace />;
 
@@ -107,7 +108,7 @@ export default function AuthPage() {
     register: 'Bắt đầu xây dựng thói quen tài chính tốt hơn.',
     forgot: 'Nhập email đã đăng ký để nhận mã khôi phục.',
     reset: 'Mã khôi phục có hiệu lực trong 10 phút.',
-    twoFactor: `Nhập mã gửi đến ${form.email}. Mã có hiệu lực trong 10 phút.`
+    twoFactor: `Nhập mã gửi đến ${form.email || 'email của bạn'}. Mã có hiệu lực trong 10 phút.`
   }[mode];
 
   const fieldClass = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10';
@@ -178,6 +179,20 @@ export default function AuthPage() {
               <div className="flex justify-center"><ResendButton onSend={resend} disabled={busy} /></div>
             )}
           </form>
+          {['login', 'register'].includes(mode) && <GoogleButton onCredential={async credential => {
+            if (busy) return;
+            setBusy(true);
+            setError('');
+            setNotice('');
+            try {
+              const result = await googleLogin(credential);
+              if (result.requiresTwoFactor) {
+                setChallengeToken(result.challengeToken);
+                setForm({ name: '', email: '', password: '', code: '' });
+                setMode('twoFactor');
+              }
+            } finally { setBusy(false); }
+          }} />}
 
           {!['login', 'register'].includes(mode) && <button type="button" onClick={() => changeMode('login')} className="mt-6 w-full text-center text-sm font-semibold text-emerald-700 hover:text-emerald-900">Quay lại đăng nhập</button>}
           <p className="mt-8 text-center text-xs leading-5 text-slate-400">Bằng việc tiếp tục, bạn đồng ý sử dụng SafeSpend có trách nhiệm và bảo vệ thông tin đăng nhập của mình.</p>

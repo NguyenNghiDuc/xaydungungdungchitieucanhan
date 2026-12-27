@@ -1,12 +1,14 @@
+import { usePrivateMoney } from '../contexts/Privacy';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2, Target, CalendarClock, AlertTriangle, CheckCircle2, History, Undo2, Pencil } from 'lucide-react';
 import { api } from '../services/api';
 import '../styles/Goals.css';
 
-const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
+const formatMoney = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
 const empty = { name: '', targetAmount: '', deadline: '' };
 
 export default function Goals() {
+  const money = usePrivateMoney(formatMoney);
   const [items, setItems] = useState([]);
   const [wallets, setWallets] = useState([]);
   const [walletId, setWalletId] = useState('');

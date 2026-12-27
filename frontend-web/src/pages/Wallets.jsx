@@ -1,12 +1,14 @@
+import { usePrivateMoney } from '../contexts/Privacy';
 import { useEffect, useState } from 'react';
 import { Edit2, Plus, Trash2, WalletCards, ArrowLeftRight, History, Undo2 } from 'lucide-react';
 import { api } from '../services/api';
 import '../styles/Wallets.css';
 
-const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
+const formatMoney = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
 const emptyForm = { name: '', type: 'cash', balance: 0 };
 
 export default function Wallets() {
+  const money = usePrivateMoney(formatMoney);
   const [items, setItems] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);

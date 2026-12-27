@@ -4,7 +4,9 @@ import '../../styles/Admin/AdminRoles.css';
 
 const roleGuidance = [
   { key: 'user', title: 'Người dùng', access: ['Chỉ truy cập dữ liệu tài chính thuộc tài khoản của mình.', 'Quản lý ví, giao dịch, ngân sách, mục tiêu và khoản nợ cá nhân.'] },
-  { key: 'admin', title: 'Quản trị viên', access: ['Truy cập khu vực quản trị và dữ liệu tổng hợp.', 'Quản lý tài khoản, cấu hình hệ thống, nhật ký và giám sát.'] }
+  { key: 'support', title: 'Hỗ trợ', access: ['Đọc và xử lý yêu cầu hỗ trợ. Không xem dữ liệu ví của người khác.'] },
+  { key: 'operator', title: 'Admin vận hành', access: ['Có quyền hỗ trợ và xem thống kê tổng hợp.', 'Không xuất giao dịch chi tiết hoặc sửa quyền.'] },
+  { key: 'admin', title: 'Super Admin', access: ['Truy cập khu vực quản trị và dữ liệu tổng hợp.', 'Quản lý tài khoản, cấu hình hệ thống, nhật ký và giám sát.'] }
 ];
 
 export default function AdminRoles() {
@@ -53,7 +55,7 @@ export default function AdminRoles() {
         </article>)}
       </div>
       <section className="admin-panel admin-role-active">
-        <div><h2>Quản trị viên đang hoạt động</h2><p>Tài khoản admin có trạng thái active và có thể sử dụng khu vực quản trị.</p></div>
+        <div><h2>Super Admin đang hoạt động</h2><p>Tài khoản admin có trạng thái active và có thể sử dụng khu vực quản trị.</p></div>
         <strong>{data.activeAdmins.toLocaleString('vi-VN')}</strong>
       </section>
       <h2>Phạm vi quyền hiện tại</h2>
@@ -64,7 +66,7 @@ export default function AdminRoles() {
       </div>
       <article className="admin-notice admin-role-limits">
         <strong>Giới hạn mô hình phân quyền</strong>
-        <p>Hệ thống hiện hỗ trợ 2 vai trò cố định: user và admin. Chưa hỗ trợ tạo vai trò tùy chỉnh hoặc cấp quyền riêng theo từng module.</p>
+        <p>Hệ thống hiện hỗ trợ 4 vai trò cố định. Chưa hỗ trợ tạo vai trò tùy chỉnh hoặc cấp quyền riêng theo từng module.</p>
         <p>Thay đổi vai trò được thực hiện tại mục Người dùng và được ghi vào Audit Logs. Backend kiểm tra quyền ở mỗi request; không chỉ ẩn/hiện menu trên giao diện.</p>
         {data.customRolesSupported === false && <small>Trạng thái backend: chưa hỗ trợ vai trò tùy chỉnh.</small>}
       </article>

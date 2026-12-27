@@ -1,9 +1,10 @@
+import { usePrivateMoney } from '../contexts/Privacy';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, Send, Upload, TrendingUp, Plus, MessageSquare, Trash2, Sparkles, RefreshCw, ShieldCheck, CheckCircle2, CircleX, Search, X, Menu, Copy } from 'lucide-react';
 import { api } from '../services/api';
 import '../styles/AIChat.css';
 
-const money = (value) => new Intl.NumberFormat('vi-VN').format(Number(value || 0)) + ' ₫';
+const formatMoney = (value) => new Intl.NumberFormat('vi-VN').format(Number(value || 0)) + ' ₫';
 const suggestions = [
   'Phân tích tình hình tài chính của tôi trong thời gian gần đây.',
   'Tôi nên cắt giảm khoản chi nào để tiết kiệm hiệu quả hơn?',
@@ -12,6 +13,7 @@ const suggestions = [
 ];
 
 export default function AIChat() {
+  const money = usePrivateMoney(formatMoney);
   const [messages, setMessages] = useState([{ role: 'assistant', text: 'Xin chào! Rất vui được đồng hành cùng bạn. Bạn muốn xem tình hình tài chính của mình như thế nào hôm nay? Mình có thể giúp bạn kiểm tra tổng quan thu chi, số dư ví, ngân sách, mục tiêu tiết kiệm, các khoản nợ hoặc dự báo dòng tiền.' }]);
   const [text, setText] = useState('');
   const [historySearch, setHistorySearch] = useState('');

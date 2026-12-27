@@ -36,6 +36,7 @@ export async function authRequired(req, res, next) {
 }
 
 export function adminRequired(req, res, next) {
+  if (req.userRole === 'operator' && req.method === 'GET' && req.path === '/reports') return next();
   if (req.userRole !== 'admin') return res.status(403).json({ message: 'Bạn không có quyền quản trị' });
   next();
 }
