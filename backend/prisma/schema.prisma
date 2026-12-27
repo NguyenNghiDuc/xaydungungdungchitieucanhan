@@ -75,6 +75,8 @@ enum DebtStatus {
 }
 
 model User {
+  categoryRules         CategoryRule[]
+  syncedDrafts          SyncedDraft[]
   templates             TransactionTemplate[]
   creditCards           CreditCard[]
   installments          InstallmentPlan[]
@@ -139,6 +141,7 @@ model Wallet {
 }
 
 model Category {
+  rules                 CategoryRule[]
   transactionParts TransactionPart[]
   id                    String                 @id @default(cuid())
   userId                String
@@ -192,6 +195,11 @@ model Transaction {
 }
 
 model Budget {
+  rolloverEnabled Boolean @default(false)
+  carriedIn       Decimal @default(0) @db.Decimal(15, 2)
+  carriedOut      Decimal @default(0) @db.Decimal(15, 2)
+  rolledAt        DateTime?
+  rolloverTarget  String?
   id         String       @id @default(cuid())
   userId     String
   categoryId String
@@ -284,6 +292,7 @@ model WalletTransfer {
 }
 
 model RecurringTransaction {
+  isSubscription Boolean @default(false)
   id           String              @id @default(cuid())
   userId       String
   walletId     String
@@ -338,6 +347,7 @@ model Receipt {
 }
 
 model SavingGoal {
+  challengeDays Int?
   id            String             @id @default(cuid())
   userId        String
   name          String
@@ -498,6 +508,7 @@ model Asset {
 }
 
 model ExpenseGroup {
+  isFamily    Boolean @default(false)
   balance     Decimal              @default(0) @db.Decimal(15, 2)
   entries     GroupEntry[]
   id          String               @id @default(cuid())
@@ -513,6 +524,7 @@ model ExpenseGroup {
 }
 
 model ExpenseGroupMember {
+  role      GroupRole @default(editor)
   userId    String?
   user      User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
   accepted  Boolean            @default(false)
@@ -755,4 +767,36 @@ model ExchangeRate {
   updatedAt  DateTime @updatedAt
 
   @@unique([userId, currency])
+}
+
+enum GroupRole {
+  viewer
+  contributor
+  editor
+}
+
+model CategoryRule {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  keyword    String   @db.VarChar(80)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, keyword])
+  @@index([categoryId])
+}
+
+model SyncedDraft {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  draftId       String   @db.VarChar(36)
+  transactionId String
+  payloadHash   String   @db.VarChar(64)
+  createdAt     DateTime @default(now())
+
+  @@unique([userId, draftId])
 }

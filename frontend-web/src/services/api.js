@@ -27,7 +27,10 @@ export function startSession(data) {
 
 export function endSession() {
   accessToken = undefined;
-  if (version === localStorage.getItem(marker)) localStorage.removeItem(marker);
+  if (version === localStorage.getItem(marker)) {
+    localStorage.removeItem(marker);
+    localStorage.removeItem('safespend:offline');
+  }
   version = null;
   window.dispatchEvent(new Event('safespend:session-expired'));
 }

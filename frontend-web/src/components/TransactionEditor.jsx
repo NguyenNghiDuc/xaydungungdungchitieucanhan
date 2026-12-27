@@ -241,7 +241,7 @@ export default function TransactionEditor({ initial, wallets, categories, onClos
                 value={form.categoryId}
                 onChange={(e) => set({ categoryId: e.target.value })}
               >
-                <option value="">Chưa phân loại</option>
+                <option value="">{initial.id ? 'Chưa phân loại' : 'Tự áp dụng quy tắc nếu có'}</option>
                 {options.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}

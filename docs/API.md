@@ -322,3 +322,24 @@ Các API quản trị yêu cầu xác thực email và quyền Super Admin (`adm
 - Khi phát hiện thiết bị mới, IP mới hoặc giờ đăng nhập khác thường, hệ thống ghi nhật ký và tạo thông báo trong ứng dụng; push được gửi nếu thiết bị đã đăng ký FCM.
 - Phân tích giờ yêu cầu tối thiểu 5 lần đăng nhập trước trong 90 ngày và dùng giờ UTC; thay đổi múi giờ, lịch sinh hoạt, VPN hoặc mạng di động có thể tạo cảnh báo sai.
 - Các tín hiệu là heuristic, không kết luận tài khoản bị xâm nhập và **không tự khóa tài khoản**. Người dùng chủ động kiểm tra lịch sử, đổi mật khẩu hoặc thu hồi phiên.
+
+## Phần 2 trên web
+
+Các đường dẫn dưới đây dùng tiền tố `/api`. Nhóm `/advanced` yêu cầu phiên hợp lệ và email đã xác minh. Xem [hướng dẫn và quy tắc nghiệp vụ](web-part-two.md).
+
+| Phương thức | Đường dẫn | Nội dung |
+| --- | --- | --- |
+| GET, POST | `/advanced/rules` | Liệt kê hoặc tạo với `keyword`, `categoryId`, tùy chọn `active` |
+| PATCH, DELETE | `/advanced/rules/:id` | Sửa, bật/tắt hoặc xóa quy tắc của tài khoản |
+| POST, PUT | `/budgets`, `/budgets/:id` | Tùy chọn `rolloverEnabled` cho ngân sách tháng |
+| POST | `/advanced/budgets/:id/rollover` | Chốt tháng đã kết thúc, trả `carry` và `destination`. Chuyển lại trả 409 |
+| GET, POST | `/advanced/challenges` | Xem tiến độ, huy hiệu hoặc tạo với `name`, `targetAmount`, `challengeDays` |
+| POST | `/goals/:id/contributions` | Góp vào thử thách, dùng cùng cơ chế ghi sổ và hoàn tác của mục tiêu |
+| GET, POST | `/recurring` | Gói có `isSubscription: true`, `merchant`, `type: expense`, `walletId`, `amount`, `frequency` monthly hoặc yearly và `startAt` |
+| PUT, DELETE | `/recurring/:id` | Sửa ngày `nextRunAt`, trạng thái `isActive` hoặc xóa lịch |
+| GET, POST | `/expense-groups` | Dùng bộ lọc `?family=true` hoặc tạo với `isFamily: true`, `name`, `members` |
+| POST | `/expense-groups/:id/members` | Chủ ví gia đình thêm thành viên bằng `name`, mặc định chỉ xem |
+| PATCH | `/expense-groups/:id/members/:memberId/role` | Chủ ví đặt `role` là `viewer`, `contributor` hoặc `editor` |
+| POST | `/transactions` | Khi đồng bộ gửi thêm `draftId` UUID, `offlineOwner` và `date`. Lần đầu trả 201, gửi lại thành công trả 200 với `id` và `replayed: true`. Trùng mã nhưng khác nội dung trả 409 |
+
+Nếu giao dịch trả 409 với `TRANSACTION_RISK_CONFIRMATION_REQUIRED`, yêu cầu người dùng xác nhận trước khi gửi lại cùng nội dung và thêm `riskAcknowledged: true`.

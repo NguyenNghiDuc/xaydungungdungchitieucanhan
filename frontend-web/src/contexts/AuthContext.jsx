@@ -1,3 +1,5 @@
+import { ColdCapture } from '../pages/Offline';
+import { snapshot } from '../services/offline';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api, endSession, hasSession, refreshSession, startSession } from '../services/api';
 import { applyTheme, readCachedTheme } from '../utils/theme';
@@ -56,6 +58,7 @@ export function AuthProvider({ children }) {
   };
   const updateUser = updated => setUser(current => current && ({ ...current, ...updated }));
 
+  if (restoreFailed && snapshot()) return <ColdCapture data={snapshot()} />;
   if (restoreFailed) return (
     <main className="mx-auto mt-20 max-w-md space-y-4 px-5 text-center">
       <p role="alert">Chưa thể kết nối để khôi phục phiên đăng nhập.</p>

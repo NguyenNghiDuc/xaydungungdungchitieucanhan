@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { checkMonthly, applyRule, fail } from '../services/advanced.js';
 import { categoryTotals, categorySum, partsSchema, validateParts, withDetails, snapshot } from '../services/transaction-parts.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -314,7 +316,9 @@ router.post('/transactions/risk-check', async (req, res, next) => {
 });
 router.post('/transactions', async (req, res, next) => {
   try {
-    const data = z.object({
+    const input = z.object({
+      draftId: z.string().uuid().optional(),
+      offlineOwner: z.string().optional(),
       parts: partsSchema,
       walletId: z.string().min(1),
       categoryId: z.string().nullable().optional(),
@@ -326,6 +330,19 @@ router.post('/transactions', async (req, res, next) => {
       aiClassified: z.boolean().optional(),
       riskAcknowledged: z.boolean().optional()
     }).strict().parse(req.body);
+    const { draftId, offlineOwner, ...data } = input;
+    let payloadHash;
+    if (draftId || offlineOwner !== undefined) {
+      if (!req.emailVerified || offlineOwner !== req.userId) fail(403, 'Bản nháp thuộc tài khoản khác hoặc chưa xác minh.');
+      if (!draftId || !data.date || new Prisma.Decimal(data.amount).decimalPlaces() > 2) fail(400, 'Bản nháp không hợp lệ.');
+      payloadHash = createHash('sha256').update(JSON.stringify({ ...data, riskAcknowledged: undefined })).digest('hex');
+      const previous = await prisma.syncedDraft.findUnique({ where: { userId_draftId: { userId: req.userId, draftId } } });
+      if (previous) {
+        if (previous.payloadHash !== payloadHash) fail(409, 'Mã bản nháp đã được sử dụng cho giao dịch khác.');
+        return res.json({ id: previous.transactionId, replayed: true });
+      }
+    }
+    await applyRule(req.userId, data);
     if (!(await findOwnedWallet(req.userId, data.walletId))) {
       return res.status(404).json({ message: 'Ví không tồn tại' });
     }
@@ -342,6 +359,10 @@ router.post('/transactions', async (req, res, next) => {
       const created = await tx.transaction.create({ data: {
         ...transactionData, userId: req.userId, ...(parts.length && { parts: { create: parts } })
       } });
+      // Keep the receipt and wallet mutation atomic, even when two browser tabs retry.
+      if (draftId) await tx.syncedDraft.create({
+        data: { userId: req.userId, draftId, transactionId: created.id, payloadHash }
+      });
       if (data.type === 'expense') {
         const debited = await tx.wallet.updateMany({
           where: { id: data.walletId, userId: req.userId, balance: { gte: data.amount } },
@@ -579,6 +600,7 @@ router.post('/budgets', async (req, res, next) => {
       amount: amountSchema,
       period: z.enum(['monthly', 'weekly', 'yearly']).default('monthly'),
       startDate: dateSchema,
+      rolloverEnabled: z.boolean().optional(),
       endDate: dateSchema.optional()
     }).strict().parse(req.body);
     const category = await findOwnedCategory(req.userId, data.categoryId, 'expense');
@@ -587,26 +609,41 @@ router.post('/budgets', async (req, res, next) => {
     const startDate = range.startDate;
     const endDate = data.endDate || range.endDate;
     if (endDate < startDate) return res.status(400).json({ message: 'Ngày kết thúc phải sau ngày bắt đầu' });
-    const budget = await prisma.budget.create({
-      data: { ...data, startDate, endDate, userId: req.userId },
-      include: { category: true }
-    });
+    if (data.rolloverEnabled) checkMonthly({ ...data, startDate, endDate });
+    const budget = await prisma.$transaction(async tx => {
+      if (data.period === 'monthly' && await tx.budget.findFirst({ where: {
+        userId: req.userId, categoryId: data.categoryId, period: data.period, startDate
+      } })) fail(409, 'Đã có ngân sách cho danh mục này trong tháng.');
+      return tx.budget.create({
+        data: { ...data, startDate, endDate, userId: req.userId },
+        include: { category: true }
+      });
+    }, { isolationLevel: 'Serializable' });
     res.status(201).json(serialize(await budgetResponse(budget, req.userId)));
   } catch (error) { next(error); }
 });
 router.put('/budgets/:id', async (req, res, next) => {
   try {
-    const data = z.object({ amount: amountSchema.optional() }).strict().parse(req.body);
-    const result = await prisma.budget.updateMany({ where: { id: req.params.id, userId: req.userId }, data });
-    if (!result.count) return res.status(404).json({ message: 'Ngân sách không tồn tại' });
+    const data = z.object({ amount: amountSchema.optional(), rolloverEnabled: z.boolean().optional() }).strict().parse(req.body);
+    const current = await prisma.budget.findFirst({ where: { id: req.params.id, userId: req.userId } });
+    if (!current) fail(404, 'Ngân sách không tồn tại.');
+    if (data.rolloverEnabled) checkMonthly(current);
+    if (data.amount && current.carriedIn.gte(data.amount)) fail(400, 'Hạn mức phải lớn hơn phần chuyển đến.');
+    const result = await prisma.budget.updateMany({
+      where: { id: current.id, userId: req.userId, rolledAt: null, carriedIn: current.carriedIn }, data
+    });
+    if (!result.count) fail(409, 'Ngân sách đã chốt hoặc vừa thay đổi.');
     const budget = await prisma.budget.findFirst({ where: { id: req.params.id, userId: req.userId }, include: { category: true } });
     res.json(serialize(await budgetResponse(budget, req.userId)));
   } catch (error) { next(error); }
 });
 router.delete('/budgets/:id', async (req, res, next) => {
   try {
-    const result = await prisma.budget.deleteMany({ where: { id: req.params.id, userId: req.userId } });
-    if (!result.count) return res.status(404).json({ message: 'Ngân sách không tồn tại' });
+    const result = await prisma.budget.deleteMany({ where: { id: req.params.id, userId: req.userId, rolledAt: null, carriedIn: 0 } });
+    if (!result.count) {
+      if (!await prisma.budget.findFirst({ where: { id: req.params.id, userId: req.userId } })) fail(404, 'Ngân sách không tồn tại.');
+      fail(409, 'Không thể xóa ngân sách đã chốt hoặc đã nhận tiền.');
+    }
     res.status(204).end();
   } catch (error) { next(error); }
 });
