@@ -153,9 +153,9 @@ Các API mới dưới đây yêu cầu phiên đã đăng nhập và email đã
 | GET | `/expense-groups/invitations` | Lời mời của tài khoản hiện tại |
 | PATCH | `/expense-groups/invitations/:memberId` | Gửi `{ accepted: true }` để tham gia, `false` để từ chối hoặc rời nhóm |
 | POST | `/expense-groups/:id/entries` | Chủ nhóm hoặc thành viên đã tham gia gửi `{ type, amount, note }`, số nguyên dương VND, loại income hoặc expense |
-| GET | `/tickets?inbox=mine&page=1` | 20 yêu cầu mỗi trang. Hộp thư `team` dành cho support, operator và admin |
+| GET | `/tickets?inbox=mine&page=1` | 20 yêu cầu mỗi trang. Hộp thư nhân viên gồm `team`, `assigned` và `unassigned` theo quyền phân công |
 | POST | `/tickets` | Tạo yêu cầu với `{ subject, text }` |
-| GET | `/tickets/:id` | Chủ yêu cầu và nhân viên đọc hội thoại |
+| GET | `/tickets/:id` | Chủ yêu cầu, quản trị viên và nhân viên có quyền xử lý đọc hội thoại |
 | PATCH | `/tickets/:id` | Gửi `{ text }` để trả lời hoặc `{ closed }` để đóng, mở lại |
 
 ## Admin
@@ -343,3 +343,23 @@ Các đường dẫn dưới đây dùng tiền tố `/api`. Nhóm `/advanced` y
 | POST | `/transactions` | Khi đồng bộ gửi thêm `draftId` UUID, `offlineOwner` và `date`. Lần đầu trả 201, gửi lại thành công trả 200 với `id` và `replayed: true`. Trùng mã nhưng khác nội dung trả 409 |
 
 Nếu giao dịch trả 409 với `TRANSACTION_RISK_CONFIRMATION_REQUIRED`, yêu cầu người dùng xác nhận trước khi gửi lại cùng nội dung và thêm `riskAcknowledged: true`.
+
+## Phần 3 · Vận hành website
+
+Các đường dẫn dưới đây dùng tiền tố `/api`. Chỉ `GET /site` là công khai. Các đường dẫn `/admin` mới yêu cầu Super Admin đã xác minh email. Xem [quy trình vận hành](web-part-three.md).
+
+| Phương thức | Đường dẫn | Nội dung |
+| --- | --- | --- |
+| GET | `/site` | Trạng thái bảo trì, hạn mở lại, thông báo công khai khi đang bảo trì và danh sách `disabledPages`. Không lưu đệm |
+| GET | `/admin/controls` | Trả `catalog` và `settings`, bao gồm `revision` |
+| PUT | `/admin/controls` | Gửi `revision`, `disabled` là mảng khóa chức năng, `maintenance` là boolean, `message` tối đa 300 ký tự và `until` là thời gian ISO UTC hoặc null. Phiên bản cũ trả 409 |
+| GET | `/admin/activity?days=30` | Khoảng 7, 14, 30 hoặc 90 ngày. Trả `series` theo ngày, số tài khoản riêng biệt `unique` và múi giờ |
+| GET | `/admin/support-team` | Danh sách nhân viên đủ điều kiện, số yêu cầu chưa đóng theo nhân viên và số chưa giao |
+| PATCH | `/admin/tickets/:id/assignment` | Gửi `assigneeId` mới và `expectedAssigneeId` hiện tại. Dùng null để thể hiện chưa phân công. Xung đột hoặc yêu cầu đã đóng trả 409 |
+| GET | `/admin/notifications/preview?audience=support` | Đếm tài khoản đủ điều kiện nhận thông báo |
+| POST | `/admin/notifications` | Gửi `title`, `body`, tùy chọn `audience` và `expectedCount`. Mặc định là `all`. Số lượng thay đổi hoặc không có người nhận trả 409 |
+| GET | `/admin/notifications` | Lịch sử, gồm nhóm người nhận và số lượt đọc. Mỗi lần gửi mới có mã riêng |
+
+Giá trị `audience` hỗ trợ `all`, `user`, `support`, `operator`, `admin`, `verified`, `unverified` và `active7`. Hộp thư `assigned` và `unassigned` chỉ liệt kê yêu cầu chưa đóng. Hộp thư `team` gồm các yêu cầu nhân viên có thể xử lý. Quản trị viên xem tất cả.
+
+API nghiệp vụ tạm tắt trả 403 với `FEATURE_DISABLED`. Khi bảo trì, API nghiệp vụ của tài khoản ngoài nhóm quản trị trả 503 với `MAINTENANCE`, thông báo và thời điểm mở lại nếu có.

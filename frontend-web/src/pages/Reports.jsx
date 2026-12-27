@@ -1,3 +1,4 @@
+import { useSite } from '../contexts/Site';
 import { useEffect, useState } from 'react';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -8,6 +9,7 @@ const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', cur
 const dateInput = (date) => date.toISOString().slice(0, 10);
 
 export default function Reports() {
+  const { enabled } = useSite();
   const now = new Date();
   const [range, setRange] = useState({ from: dateInput(new Date(now.getFullYear(), now.getMonth(), 1)), to: dateInput(now) });
   const [report, setReport] = useState(null);
@@ -98,7 +100,7 @@ export default function Reports() {
         </div>
         {report.remaining <= 0 && <p className="mt-3 text-sm text-amber-700">Chi tiêu đang bằng hoặc cao hơn thu nhập trong kỳ. Hãy xem lại các khoản không thiết yếu trước khi đặt mục tiêu tiết kiệm.</p>}
       </section>
-      <div className="card mt-5"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">Tóm tắt định kỳ</h2><button disabled={busy} onClick={askAi} className="btn-secondary">Tạo tóm tắt bằng AI</button></div><div className="mt-3 grid gap-3 text-sm sm:grid-cols-3"><p>Giá trị tài sản: <b>{money(report.totalAssets)}</b></p><p>Nợ phải trả: <b>{money(report.totalLiabilities)}</b></p><p>Tỷ lệ tiết kiệm: <b>{report.savingsRate}%</b></p></div></div>
+      <div className="card mt-5"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">Tóm tắt định kỳ</h2>{enabled('/ai') && <button disabled={busy} onClick={askAi} className="btn-secondary">Tạo tóm tắt bằng AI</button>}</div><div className="mt-3 grid gap-3 text-sm sm:grid-cols-3"><p>Giá trị tài sản: <b>{money(report.totalAssets)}</b></p><p>Nợ phải trả: <b>{money(report.totalLiabilities)}</b></p><p>Tỷ lệ tiết kiệm: <b>{report.savingsRate}%</b></p></div></div>
     </>}
   </div>;
 }

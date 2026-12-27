@@ -62,7 +62,7 @@ Bấm biểu tượng con mắt trên thanh bên hoặc thanh trên của điệ
 
 ## 7. Trung tâm hỗ trợ
 
-Chọn **Trung tâm hỗ trợ → Tạo yêu cầu**, nhập tiêu đề và mô tả. Không đưa OTP, mật khẩu hay thông tin thẻ vào nội dung. Người gửi xem hội thoại, trả lời, đóng hoặc mở lại yêu cầu của mình. Nhân viên vào **Tất cả yêu cầu**, chọn một yêu cầu rồi trả lời. Người gửi nhận thông báo trong web. Dùng **Làm mới** để tải phản hồi mới.
+Chọn **Trung tâm hỗ trợ → Tạo yêu cầu**, nhập tiêu đề và mô tả. Không đưa OTP, mật khẩu hay thông tin thẻ vào nội dung. Người gửi xem hội thoại, trả lời, đóng hoặc mở lại yêu cầu của mình. Nhân viên vào **Được giao cho tôi** hoặc **Chưa phân công**, chọn một yêu cầu rồi trả lời. Xem [quy trình phân công](web-part-three.md). Người gửi nhận thông báo trong web. Dùng **Làm mới** để tải phản hồi mới.
 
 ## 8. Phân quyền
 
@@ -71,7 +71,7 @@ Super Admin vào **Quản trị hệ thống → Người dùng**, chọn vai tr
 | Vai trò | Phạm vi ngoài chức năng cá nhân |
 |---|---|
 | Người dùng (`user`) | Gửi và xử lý yêu cầu của mình |
-| Hỗ trợ (`support`) | Xem và xử lý tất cả yêu cầu hỗ trợ |
+| Hỗ trợ (`support`) | Xem và xử lý yêu cầu chưa phân công hoặc được giao cho mình |
 | Admin vận hành (`operator`) | Quyền hỗ trợ và xem báo cáo tổng hợp. Không xuất giao dịch chi tiết |
 | Super Admin (`admin`) | Toàn bộ khu vực quản trị, quản lý vai trò, cấu hình và hỗ trợ |
 

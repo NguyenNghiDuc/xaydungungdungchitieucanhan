@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../services/api';
 import '../../styles/Admin/AdminDashboard.css';
@@ -72,7 +73,10 @@ export default function AdminDashboard() {
   return (
     <section className="admin-page">
       <h1>Tổng quan</h1>
-      <p>Số liệu quản trị lấy trực tiếp từ backend và MySQL.</p>
+      <div className="flex flex-wrap gap-4 text-sm font-semibold text-emerald-700">
+        <Link to="/admin/activity">Xem người dùng hoạt động theo ngày</Link>
+        <Link to="/admin/controls">Quản lý chức năng và bảo trì</Link>
+      </div>
       <button onClick={load} disabled={busy}>Làm mới</button>
       {error && <p className="admin-error" role="alert">{error}</p>}
       {busy ? <p>Đang tải...</p> : dashboard && (

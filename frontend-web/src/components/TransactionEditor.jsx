@@ -1,3 +1,4 @@
+import { useSite } from '../contexts/Site';
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Sparkles, X, Split } from 'lucide-react';
 import { api } from '../services/api';
@@ -38,6 +39,7 @@ export function Dialog({ title, children, onClose, busy }) {
 }
 
 export default function TransactionEditor({ initial, wallets, categories, onClose, onSave }) {
+  const { enabled } = useSite();
   const [busy, setBusy] = useState(false);
   const [receiptId, setReceiptId] = useState('');
   const [error, setError] = useState('');
@@ -241,7 +243,7 @@ export default function TransactionEditor({ initial, wallets, categories, onClos
                 value={form.categoryId}
                 onChange={(e) => set({ categoryId: e.target.value })}
               >
-                <option value="">{initial.id ? 'Chưa phân loại' : 'Tự áp dụng quy tắc nếu có'}</option>
+                <option value="">{initial.id || !enabled('/rules') ? 'Chưa phân loại' : 'Tự áp dụng quy tắc nếu có'}</option>
                 {options.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -328,7 +330,7 @@ export default function TransactionEditor({ initial, wallets, categories, onClos
             />
           </label>
           <div className="flex flex-wrap gap-2">
-            {!parts.length && (
+            {enabled('/ai') && !parts.length && (
               <button
                 type="button"
                 className="btn-secondary"

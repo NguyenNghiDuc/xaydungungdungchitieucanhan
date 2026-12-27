@@ -72,6 +72,9 @@ api.interceptors.request.use(request => {
 });
 
 api.interceptors.response.use(response => response, async error => {
+  if (['MAINTENANCE', 'FEATURE_DISABLED'].includes(error.response?.data?.code)) {
+    window.dispatchEvent(new Event('safespend:site'));
+  }
   const original = error.config;
   if (error.response?.status !== 401 || !original?.sessionVersion || original._retried ||
       original.sessionVersion !== version || version !== localStorage.getItem(marker)) {

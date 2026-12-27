@@ -1,3 +1,4 @@
+import { SiteProvider } from './contexts/Site';
 import { Challenges, Rules, Subscriptions } from './pages/Planning';
 import Offline from './pages/Offline';
 import { Navigate, Route, Routes } from 'react-router-dom';
@@ -40,7 +41,7 @@ function Protected({ children }) {
   return children;
 }
 export default function App() {
-  return <AuthProvider><Routes>
+  return <AuthProvider><SiteProvider><Routes>
     <Route path="/verify-email" element={<VerifyEmail />} />
     <Route path="/login" element={<AuthPage />} />
     <Route element={<Protected><AppLayout /></Protected>}>
@@ -73,5 +74,5 @@ export default function App() {
       <Route path="/settings" element={<Settings />} />
       <Route path="/admin/*" element={<Admin />} />
     </Route>
-  </Routes></AuthProvider>;
+  </Routes></SiteProvider></AuthProvider>;
 }
