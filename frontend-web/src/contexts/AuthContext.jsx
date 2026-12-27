@@ -1,54 +1,68 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { api } from '../services/api';
+import { api, endSession, hasSession, refreshSession, startSession } from '../services/api';
 import { applyTheme, readCachedTheme } from '../utils/theme';
 
 const AuthContext = createContext(null);
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+
   useEffect(() => {
-    if (!localStorage.getItem('safespend_token')) { setLoading(false); return; }
-    api.get('/auth/me').then(async ({ data }) => { setUser(data); try { const response = await api.get('/settings'); applyTheme(response.data.theme || 'light'); } catch { applyTheme(readCachedTheme()); } }).catch(() => {
-      localStorage.removeItem('safespend_token');
-      localStorage.removeItem('safespend_refresh_token');
-    }).finally(() => setLoading(false));
+    let mounted = true;
     const expire = () => setUser(null);
     window.addEventListener('safespend:session-expired', expire);
-    return () => window.removeEventListener('safespend:session-expired', expire);
+    if (hasSession()) {
+      refreshSession()
+        .then(account => { if (mounted) setUser(account); })
+        .catch(() => { if (mounted && hasSession()) setRestoreFailed(true); })
+        .finally(() => { if (mounted) setLoading(false); });
+    } else setLoading(false);
+    return () => {
+      mounted = false;
+      window.removeEventListener('safespend:session-expired', expire);
+    };
   }, []);
-  const saveSession = (data) => {
-    localStorage.setItem('safespend_token', data.accessToken || data.token);
-    localStorage.setItem('safespend_refresh_token', data.refreshToken);
-    setUser(data.user);
-    // The account-specific preference is loaded from the API after authentication.
-  };
-  const syncAccountTheme = async () => { try { const { data } = await api.get('/settings'); applyTheme(data.theme || 'light'); } catch { applyTheme(readCachedTheme()); } };
-  const login = async (email, password) => {
-    const { data } = await api.post('/auth/login', { email, password });
-    if (data.requiresTwoFactor) return data;
-    saveSession(data);
-    void syncAccountTheme();
-    return data;
-  };
-  const verifyTwoFactorLogin = async (challengeToken, code) => {
-    const { data } = await api.post('/auth/login/2fa/verify', { challengeToken, code });
-    saveSession(data);
-    void syncAccountTheme();
-    return data;
-  };
-  const register = async (payload) => {
-    const { data } = await api.post('/auth/register', payload);
-    saveSession(data);
-    void syncAccountTheme();
-  };
-  const logout = async () => {
-    try { await api.post('/auth/logout'); } finally {
-      localStorage.removeItem('safespend_token');
-      localStorage.removeItem('safespend_refresh_token');
-      setUser(null);
+
+  useEffect(() => {
+    if (!user?.emailVerifiedAt) return;
+    let active = true;
+    api.get('/settings').then(({ data }) => {
+      if (active) applyTheme(data.theme || 'light');
+    }).catch(() => { if (active) applyTheme(readCachedTheme()); });
+    return () => { active = false; };
+  }, [user?.id, user?.emailVerifiedAt]);
+
+  const authenticate = async (url, payload) => {
+    const { data } = await api.post(url, payload);
+    if (!data.requiresTwoFactor) {
+      startSession(data);
+      setUser({ ...data.user, verificationSent: data.verificationSent });
     }
+    return data;
   };
-  const updateUser = (updated) => setUser((current) => ({ ...current, ...updated }));
+  const login = (email, password) => authenticate('/auth/login', { email, password });
+  const verifyTwoFactorLogin = (challengeToken, code) => authenticate('/auth/login/2fa/verify', { challengeToken, code });
+  const register = ({ name, email, password }) => authenticate('/auth/register', { name, email, password });
+  const logout = async () => {
+    try { await api.post('/auth/logout'); }
+    catch (error) {
+      if (error.response?.status !== 401) {
+        window.alert('Đã đăng xuất trên trình duyệt này. Chưa thể xác nhận thu hồi phiên trên máy chủ.');
+      }
+    } finally { endSession(); }
+  };
+  const updateUser = updated => setUser(current => current && ({ ...current, ...updated }));
+
+  if (restoreFailed) return (
+    <main className="mx-auto mt-20 max-w-md space-y-4 px-5 text-center">
+      <p role="alert">Chưa thể kết nối để khôi phục phiên đăng nhập.</p>
+      <button className="btn-primary" onClick={() => window.location.reload()}>Thử lại</button>
+      <button className="btn-secondary ml-2" onClick={() => { endSession(); setRestoreFailed(false); }}>Đăng nhập lại</button>
+    </main>
+  );
+  if (loading) return <div role="status" className="grid min-h-screen place-items-center">Đang tải...</div>;
   return <AuthContext.Provider value={{ user, loading, login, verifyTwoFactorLogin, register, logout, updateUser }}>{children}</AuthContext.Provider>;
 }
 export const useAuth = () => useContext(AuthContext);

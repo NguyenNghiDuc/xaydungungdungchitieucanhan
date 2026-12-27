@@ -49,6 +49,13 @@ npm run dev
 
 Web: `http://localhost:5173`
 
+## Đăng nhập trên web
+
+- Chạy web và API cùng phiên bản. Dùng `VITE_API_URL=/api` để Vite chuyển tiếp yêu cầu đến backend ở cổng 4000. Cấu hình `CORS_ORIGIN` đúng địa chỉ web, gồm giao thức và cổng, ví dụ `http://localhost:5173`. Phân tách các địa chỉ bằng dấu phẩy.
+- Khi triển khai, bật HTTPS, đặt `NODE_ENV=production`, cấu hình reverse proxy giữ nguyên `/api`, `Origin` và `Set-Cookie`. Cho phép tải lại đường dẫn `/verify-email` bằng SPA fallback. Cấu hình SMTP qua các biến `MAIL_*` trong `backend/.env.example`. Dùng khóa JWT riêng, ngẫu nhiên cho mỗi môi trường.
+- Bản web này xóa token cũ khỏi localStorage. Người dùng cần đăng nhập lại một lần và yêu cầu mã mới nếu đang xác minh. Tài khoản chưa xác minh email sẽ được đưa đến trang nhập mã trước khi vào Dashboard. Trong môi trường phát triển, nếu chưa cấu hình SMTP, xem mã thử trong terminal backend.
+- Tài khoản đã xác minh có thể bật hoặc tắt 2FA ở **Cài đặt → Xác thực hai bước qua email**. Flutter hiện chưa có màn hình đăng nhập 2FA. Chi tiết giao thức trong [docs/API.md](docs/API.md#health-and-authentication).
+
 ## Chạy MySQL + backend bằng Docker
 
 ```bash
@@ -102,7 +109,7 @@ Compose chỉ dùng cho môi trường phát triển. Đổi mật khẩu mẫu,
 6. Đặt URL API vào `frontend-web/.env`:
 
    ```dotenv
-   VITE_API_URL=https://<CODESPACE_NAME>-4000.app.github.dev/api
+   VITE_API_URL=/api
    ```
 
    Mở Terminal thứ hai:

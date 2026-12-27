@@ -1,3 +1,4 @@
+import { verifiedEmailRequired } from '../middleware/auth.js';
 import { Router } from 'express';
 import { zipSync } from 'fflate';
 import PDFDocument from 'pdfkit';
@@ -226,7 +227,7 @@ function createXlsx(header, rows) {
   return zipSync(Object.fromEntries(Object.entries(entries).map(([name, text]) => [name, new TextEncoder().encode(text)])));
 }
 
-router.get('/export', async (req, res, next) => {
+router.get('/export', verifiedEmailRequired, async (req, res, next) => {
   try {
     const { from, to } = readDateRange(req.query);
     const format = z.enum(['csv', 'xlsx', 'pdf']).default('csv').parse(req.query.format);

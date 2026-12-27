@@ -1,14 +1,26 @@
 # SafeSpend REST API
 
-Base URL local: `http://localhost:4000/api`. Ngoại trừ health check và đăng ký/đăng nhập/làm mới token, các endpoint bên dưới cần `Authorization: Bearer <accessToken>`. Access token sống ngắn; gửi refresh token tới `/auth/refresh` để xoay token. Mọi ID tài chính đều được kiểm tra ownership theo tài khoản.
+Base URL cục bộ là `http://localhost:4000/api`. Các API cần đăng nhập dùng `Authorization: Bearer <accessToken>`. Health check, đăng ký, đăng nhập, xác minh hoặc gửi lại mã đăng nhập 2FA, quên hoặc đặt lại mật khẩu và làm mới phiên không yêu cầu access token.
 
 ## Health and authentication
+
+**Web** gửi `X-SafeSpend-Client: web` và bật `withCredentials`. Khi ghi dữ liệu qua `/auth`, trình duyệt phải gửi Origin khớp đúng một mục trong `CORS_ORIGIN`. Dùng đường dẫn cùng nguồn `/api` qua proxy. Access token chỉ nằm trong bộ nhớ. LocalStorage lưu dấu hiệu có phiên để đồng bộ các tab, không lưu token. Refresh token nằm trong cookie `safespend_refresh` với `HttpOnly`, `SameSite=Strict`, `Path=/api/auth` và `Secure` ở production. Khi tải lại trang hoặc gặp 401 trong phiên, web gọi `POST /auth/refresh` với JSON `{}`. Đăng xuất thành công sẽ xóa cookie và thu hồi phiên.
+
+**Client gốc** không gửi header web, nhận refresh token trong JSON và gửi `{ refreshToken }` khi làm mới. Access token mặc định có hạn 15 phút. Refresh token thay đổi sau mỗi lần làm mới, có hạn 30 ngày và phiên kết thúc muộn nhất 90 ngày sau khi tạo.
+
+**Xác minh email** dùng OTP sau đăng ký. Nếu `verificationSent` là `false`, tài khoản đã được tạo và người dùng có thể gửi lại mã. Web yêu cầu xác minh trước Dashboard. API trả 403 với `EMAIL_VERIFICATION_REQUIRED` khi tài khoản chưa xác minh yêu cầu chuyển tiền giữa ví, xuất báo cáo, đổi mật khẩu, bật/tắt 2FA hoặc sử dụng quyền quản trị.
+
+**Mã OTP** gồm 6 chữ số, có hiệu lực 10 phút và tối đa 5 lần thử sai. Chỉ một lần xác minh có thể tiêu thụ mỗi mã. Đăng nhập dùng mã gắn với challenge, thay đổi 2FA dùng mã gắn với thao tác và phiên hiện tại. Mã mới thay thế mã cũ trong cùng bảng. Nếu đăng nhập trả `requiresTwoFactor`, hoàn tất bước 2FA trước khi lưu phiên. Khi gửi lại phải thay thế cả challengeToken. Giới hạn theo IP gồm 15 lượt đăng nhập mỗi 15 phút, 5 lượt yêu cầu mã và 20 lượt xác minh mỗi 10 phút, ngoài giới hạn chung của nhóm API xác thực.
 
 | Method | Path | Mô tả |
 |---|---|---|
 | GET | `/health` | Kiểm tra API và MySQL |
 | POST | `/auth/register` | Tạo tài khoản, ví chính và danh mục mặc định |
 | POST | `/auth/login` | Đăng nhập email/mật khẩu |
+| POST | `/auth/login/2fa/verify` | Gửi `{ challengeToken, code }` để hoàn tất đăng nhập |
+| POST | `/auth/login/2fa/resend` | Gửi `{ challengeToken }` để nhận mã và challenge mới |
+| POST | `/auth/security/2fa/request` | Gửi `{ currentPassword, action }` với action là `enable` hoặc `disable` |
+| POST | `/auth/security/2fa/verify` | Gửi `{ code, action }` trên cùng phiên để thay đổi 2FA |
 | POST | `/auth/refresh` | Xoay refresh token |
 | POST | `/auth/logout` | Thu hồi phiên hiện tại |
 | GET | `/auth/me` | Hồ sơ tài khoản |
@@ -25,7 +37,9 @@ Base URL local: `http://localhost:4000/api`. Ngoại trừ health check và đă
 | PUT | `/auth/password` | Đổi mật khẩu |
 | DELETE | `/auth/me` | Xóa tài khoản sau khi xác nhận mật khẩu |
 
-Khi đăng nhập, SafeSpend so sánh User-Agent và IP với tối đa 30 phiên hoạt động gần nhất. Nếu phát hiện thiết bị hoặc IP chưa từng ghi nhận, hệ thống ghi AuditLog và tạo thông báo bảo mật (kèm push nếu thiết bị đã đăng ký). Các lần nhập sai mật khẩu với email tài khoản đã tồn tại cũng được ghi nhận; từ lần thứ 5 trong 15 phút, hệ thống gửi cảnh báo. `/auth/security/risk` tổng hợp các tín hiệu này. Đây là heuristic, không phải kết luận tài khoản bị xâm nhập; IP có thể thay đổi theo mạng và cảnh báo có thể có false positive. Người dùng có thể xem lịch sử và thu hồi phiên khác trong trang Cài đặt.\n\nTrong development, OTP được ghi ở log backend nếu chưa cấu hình SMTP; production cần cấu hình `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASSWORD` và `MAIL_FROM`.
+Khi đăng nhập, SafeSpend so sánh User-Agent và IP với tối đa 30 phiên hoạt động gần nhất. Nếu phát hiện thiết bị hoặc IP chưa từng ghi nhận, hệ thống ghi AuditLog và tạo thông báo bảo mật (kèm push nếu thiết bị đã đăng ký). Các lần nhập sai mật khẩu với email tài khoản đã tồn tại cũng được ghi nhận; từ lần thứ 5 trong 15 phút, hệ thống gửi cảnh báo. `/auth/security/risk` tổng hợp các tín hiệu này. Đây là heuristic, không phải kết luận tài khoản bị xâm nhập; IP có thể thay đổi theo mạng và cảnh báo có thể có false positive. Người dùng có thể xem lịch sử và thu hồi phiên khác trong trang Cài đặt.
+
+Trong development, OTP được ghi ở log backend nếu chưa cấu hình SMTP; production cần cấu hình `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASSWORD` và `MAIL_FROM`.
 
 ## Financial workspace
 
