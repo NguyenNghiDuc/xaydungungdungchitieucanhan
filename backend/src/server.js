@@ -1,3 +1,4 @@
+import { runAdvancedJobs } from './services/advanced.js';
 import app from './app.js';
 import { prisma } from './config/prisma.js';
 import { runDebtReminders, runDueRecurringTransactions, runGoalReminders } from './services/recurring.service.js';
@@ -18,7 +19,10 @@ const server = app.listen(port, () => {
   // AI readiness is monitored in the background; a missing model never blocks API startup.
   startOllamaReadinessMonitor();
 });
+const scheduleAdvanced = () => runAdvancedJobs().catch(error => console.error('Advanced job failed', error.code));
+scheduleAdvanced();
 const scheduler = setInterval(async () => {
+  scheduleAdvanced();
   try {
     await prisma.deletedTransaction.deleteMany({ where: { expiresAt: { lte: new Date() } } });
     const recurringRuns = await runDueRecurringTransactions();

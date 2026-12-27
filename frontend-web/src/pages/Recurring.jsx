@@ -6,7 +6,7 @@ const money=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).
 const blank={walletId:'',categoryId:'',type:'expense',amount:'',note:'',frequency:'monthly',startAt:new Date().toISOString().slice(0,10)};
 export default function Recurring(){
  const [items,setItems]=useState([]),[wallets,setWallets]=useState([]),[categories,setCategories]=useState([]),[form,setForm]=useState(blank),[open,setOpen]=useState(false),[error,setError]=useState('');
- const load=async()=>{try{const [r,w,c]=await Promise.all([api.get('/recurring'),api.get('/wallets'),api.get('/categories')]);setItems(r.data);setWallets(w.data);setCategories(c.data);setForm(f=>({...f,walletId:f.walletId||w.data[0]?.id||''}))}catch(e){setError(e.response?.data?.message||'Không thể tải lịch định kỳ')}};
+ const load=async()=>{try{const [r,w,c]=await Promise.all([api.get('/recurring'),api.get('/wallets'),api.get('/categories')]);setItems(r.data.filter(item=>!item.isSubscription));setWallets(w.data);setCategories(c.data);setForm(f=>({...f,walletId:f.walletId||w.data[0]?.id||''}))}catch(e){setError(e.response?.data?.message||'Không thể tải lịch định kỳ')}};
  useEffect(()=>{load()},[]);
  const save=async e=>{e.preventDefault();try{await api.post('/recurring',{...form,categoryId:form.categoryId||null,amount:Number(form.amount),startAt:new Date(form.startAt+'T00:00:00').toISOString()});setOpen(false);setForm({...blank,walletId:wallets[0]?.id||''});await load()}catch(e){setError(e.response?.data?.message||'Không thể lưu lịch')}};
  const toggle=async item=>{try{await api.put('/recurring/'+item.id,{isActive:!item.isActive});await load()}catch(e){setError(e.response?.data?.message||'Không thể cập nhật')}};

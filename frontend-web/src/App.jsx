@@ -1,3 +1,5 @@
+import { Challenges, Rules, Subscriptions } from './pages/Planning';
+import Offline from './pages/Offline';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import AppLayout from './layouts/AppLayout';
@@ -55,7 +57,12 @@ export default function App() {
       <Route path="/debts" element={<Debts />} />
       <Route path="/assets" element={<Assets />} />
       <Route path="/transfers" element={<Transfers />} />
-      <Route path="/groups" element={<ExpenseGroups />} />
+      <Route path="/groups" element={<ExpenseGroups key="groups" />} />
+      <Route path="/family" element={<ExpenseGroups key="family" family />} />
+      <Route path="/subscriptions" element={<Subscriptions />} />
+      <Route path="/rules" element={<Rules />} />
+      <Route path="/challenges" element={<Challenges />} />
+      <Route path="/offline" element={<Offline />} />
       <Route path="/calendar" element={<Calendar />} />
       <Route path="/recurring" element={<Recurring />} />
       <Route path="/reports" element={<Reports />} />

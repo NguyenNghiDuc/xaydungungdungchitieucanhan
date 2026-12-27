@@ -1,8 +1,9 @@
+import { OfflineStatus } from '../pages/Offline';
 import { PrivacyProvider, PrivacyToggle } from '../contexts/Privacy';
 import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, WalletCards, ArrowLeftRight, PiggyBank, Bot, LogOut,
+  House, Trophy, ListFilter, CloudOff, CalendarCheck, LayoutDashboard, WalletCards, ArrowLeftRight, PiggyBank, Bot, LogOut,
   User, Tags, Goal, HandCoins, Bell, FileChartColumn, Settings as SettingsIcon,
   Shield, CalendarDays, Users, Repeat, Landmark, Menu, X, ChevronLeft,
   ChevronRight, Sparkles, LifeBuoy, CreditCard, CalendarClock, Coins
@@ -18,14 +19,17 @@ const navigationGroups = [
       ['/transactions', ArrowLeftRight, 'Giao dịch'],
       ['/wallets', WalletCards, 'Ví tiền'],
       ['/transfers', ArrowLeftRight, 'Chuyển tiền'],
+      ['/offline', CloudOff, 'Ngoại tuyến và cài đặt'],
     ],
   },
   {
     title: 'Quản lý tài chính',
     items: [
       ['/categories', Tags, 'Danh mục'],
+      ['/rules', ListFilter, 'Quy tắc phân loại'],
       ['/budgets', PiggyBank, 'Ngân sách'],
       ['/goals', Goal, 'Mục tiêu'],
+      ['/challenges', Trophy, 'Thử thách tiết kiệm'],
       ['/debts', HandCoins, 'Khoản nợ'],
       ['/installments', CalendarClock, 'Trả góp'],
       ['/cards', CreditCard, 'Thẻ tín dụng'],
@@ -36,7 +40,9 @@ const navigationGroups = [
     title: 'Kế hoạch & phân tích',
     items: [
       ['/recurring', Repeat, 'Chi tiêu định kỳ'],
+      ['/subscriptions', CalendarCheck, 'Gói đăng ký'],
       ['/groups', Users, 'Chi tiêu nhóm'],
+      ['/family', House, 'Ví gia đình'],
       ['/calendar', CalendarDays, 'Lịch chi tiêu'],
       ['/reports', FileChartColumn, 'Báo cáo'],
     ],
@@ -138,7 +144,7 @@ export default function AppLayout() {
           <button onClick={() => navigate('/dashboard')} className="font-extrabold tracking-tight text-emerald-900">SafeSpend</button>
           <PrivacyToggle compact />
         </header>
-        <main className="min-w-0 p-4 md:p-7 xl:p-9"><div className="mx-auto w-full max-w-[1600px]"><Outlet /></div></main>
+        <main className="min-w-0 p-4 md:p-7 xl:p-9"><div className="mx-auto w-full max-w-[1600px]"><OfflineStatus userId={user.id} /><Outlet /></div></main>
       </div>
       <FloatingAIChat />
     </div>

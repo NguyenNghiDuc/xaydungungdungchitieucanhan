@@ -1,3 +1,4 @@
+import advancedRoutes from './routes/advanced.routes.js';
 import moneyRoutes from './routes/money.routes.js';
 import ticketsRoutes from './routes/tickets.routes.js';
 import trashRoutes from './routes/trash.routes.js';
@@ -67,6 +68,7 @@ const adminRateLimit = rateLimit({
   message: { message: 'Quá nhiều thao tác quản trị trong thời gian ngắn. Vui lòng thử lại sau.' }
 });
 app.use('/api/admin', authRequired, adminRequired, verifiedEmailRequired, adminRateLimit, adminRoutes);
+app.use('/api/advanced', authRequired, verifiedEmailRequired, advancedRoutes);
 app.use('/api/money', authRequired, verifiedEmailRequired, moneyRoutes);
 app.use('/api/tickets', authRequired, verifiedEmailRequired, ticketsRoutes);
 app.use('/api/trash', authRequired, verifiedEmailRequired, trashRoutes);

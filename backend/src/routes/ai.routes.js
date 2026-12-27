@@ -758,7 +758,10 @@ router.post('/agent/monthly-budget-plan/apply', async (req, res, next) => {
           orderBy: { createdAt: 'desc' }
         });
         const budget = existing
-          ? await tx.budget.update({ where: { id: existing.id }, data: { amount: item.amount } })
+          ? await tx.budget.update({
+              where: { id: existing.id, rolledAt: null, carriedIn: existing.carriedIn },
+              data: { amount: existing.carriedIn.plus(item.amount) }
+            })
           : await tx.budget.create({ data: {
               userId: req.userId, categoryId: item.categoryId, amount: item.amount,
               period: 'monthly', startDate, endDate
@@ -1140,7 +1143,10 @@ router.post('/agent/financial-optimization/apply', async (req, res, next) => {
           orderBy: { createdAt: 'desc' }
         });
         results.push(existing
-          ? await tx.budget.update({ where: { id: existing.id }, data: { amount: item.amount } })
+          ? await tx.budget.update({
+              where: { id: existing.id, rolledAt: null, carriedIn: existing.carriedIn },
+              data: { amount: existing.carriedIn.plus(item.amount) }
+            })
           : await tx.budget.create({ data: { userId: req.userId, categoryId: item.categoryId, amount: item.amount, period: 'monthly', startDate, endDate } }));
       }
       return results;

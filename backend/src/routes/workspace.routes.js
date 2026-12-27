@@ -1,3 +1,4 @@
+import { fail, applyRule } from '../services/advanced.js';
 import { verifiedEmailRequired } from '../middleware/auth.js';
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
@@ -186,9 +187,22 @@ router.get('/recurring', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+async function validateSubscription(userId, plan) {
+  if (!plan.merchant || plan.type !== 'expense' || !['monthly', 'yearly'].includes(plan.frequency)) {
+    fail(400, 'Gói đăng ký cần tên dịch vụ và chu kỳ chi theo tháng hoặc năm.');
+  }
+  const wallet = await ownedWallet(userId, plan.walletId);
+  if (wallet?.currency !== 'VND') fail(400, 'Hãy chọn ví VND.');
+  const vietnamDay = date => new Date(+date + 7 * 3600000).toISOString().slice(0, 10);
+  if (plan.isActive && vietnamDay(plan.nextRunAt) < vietnamDay(new Date())) {
+    fail(400, 'Chọn ngày gia hạn mới để tránh ghi phí cho kỳ đã qua.');
+  }
+}
+
 router.post('/recurring', async (req, res, next) => {
   try {
     const data = z.object({
+      isSubscription: z.boolean().optional(),
       walletId: z.string(),
       categoryId: z.string().nullable().optional(),
       type: z.enum(['income', 'expense']),
@@ -204,6 +218,11 @@ router.post('/recurring', async (req, res, next) => {
       return res.status(400).json({ message: 'Danh mục không hợp lệ' });
     }
     if (data.endAt && data.endAt < data.startAt) return res.status(400).json({ message: 'Ngày kết thúc phải sau ngày bắt đầu' });
+    if (data.isSubscription) {
+      if (!req.emailVerified) fail(403, 'Hãy xác minh email.');
+      await validateSubscription(req.userId, { ...data, isActive: true, nextRunAt: data.startAt });
+      await applyRule(req.userId, data);
+    }
     const item = await prisma.recurringTransaction.create({
       data: { ...data, userId: req.userId, nextRunAt: data.startAt },
       include: { wallet: true, category: true }
@@ -233,15 +252,28 @@ router.put('/recurring/:id', async (req, res, next) => {
     const endAt = data.endAt === undefined ? item.endAt : data.endAt;
     if (data.walletId && !(await ownedWallet(req.userId, data.walletId))) return res.status(404).json({ message: 'Ví không tồn tại' });
     if (data.categoryId && !(await ownedCategory(req.userId, data.categoryId, type))) return res.status(400).json({ message: 'Danh mục không hợp lệ' });
-    if (data.nextRunAt && data.nextRunAt < item.startAt) return res.status(400).json({ message: 'Ngày chạy tiếp theo không thể trước ngày bắt đầu' });
+    if (!item.isSubscription && data.nextRunAt && data.nextRunAt < item.startAt) return res.status(400).json({ message: 'Ngày chạy tiếp theo không thể trước ngày bắt đầu' });
     if (endAt && endAt < nextRunAt) return res.status(400).json({ message: 'Ngày kết thúc không thể trước lần chạy tiếp theo' });
     const updateData = { ...data };
+    if (item.isSubscription) {
+      if (!req.emailVerified) fail(403, 'Hãy xác minh email.');
+      await validateSubscription(req.userId, { ...item, ...data });
+      if (data.categoryId === null) {
+        const plan = { ...item, ...data };
+        await applyRule(req.userId, plan);
+        updateData.categoryId = plan.categoryId;
+      }
+      if (data.nextRunAt && await prisma.recurringRun.findUnique({
+        where: { recurringId_scheduledFor: { recurringId: item.id, scheduledFor: data.nextRunAt } }
+      })) fail(409, 'Kỳ này đã được ghi. Hãy chọn ngày gia hạn khác.');
+      if (data.nextRunAt && +data.nextRunAt !== +item.nextRunAt) updateData.startAt = data.nextRunAt;
+    }
     if (data.type && data.type !== item.type && data.categoryId === undefined && item.categoryId) {
       const category = await ownedCategory(req.userId, item.categoryId, type);
       if (!category) updateData.categoryId = null;
     }
     const updated = await prisma.recurringTransaction.update({
-      where: { id: item.id },
+      where: { id: item.id, nextRunAt: item.nextRunAt },
       data: updateData,
       include: { wallet: true, category: true }
     });
@@ -333,6 +365,10 @@ router.put('/goals/:id', async (req, res, next) => {
     }).strict().parse(req.body);
     const goal = await prisma.savingGoal.findFirst({ where: { id: req.params.id, userId: req.userId } });
     if (!goal) return res.status(404).json({ message: 'Mục tiêu không tồn tại' });
+    if (goal.challengeDays && ((data.targetAmount && !goal.targetAmount.eq(data.targetAmount)) ||
+        (data.deadline !== undefined && +data.deadline !== +goal.deadline) || goal.status === 'completed')) {
+      fail(409, 'Thử thách có hạn và số tiền cố định.');
+    }
     if (data.targetAmount && data.targetAmount < Number(goal.savedAmount)) {
       return res.status(400).json({ message: 'Mục tiêu không thể thấp hơn số tiền đã tiết kiệm' });
     }
@@ -375,6 +411,7 @@ router.post('/goals/:id/contributions', async (req, res, next) => {
     const result = await prisma.$transaction(async (tx) => {
       const goal = await tx.savingGoal.findFirst({ where: { id: req.params.id, userId: req.userId } });
       if (!goal) throw Object.assign(new Error('Mục tiêu không tồn tại'), { status: 404 });
+      if (goal.challengeDays && goal.deadline < new Date()) fail(409, 'Thử thách đã hết hạn.');
       if (goal.status !== 'active') throw Object.assign(new Error('Chỉ có thể đóng góp cho mục tiêu đang hoạt động'), { status: 409 });
       const wallet = await tx.wallet.findFirst({ where: { id: data.walletId, userId: req.userId } });
       if (!wallet) throw Object.assign(new Error('Ví không tồn tại'), { status: 404 });

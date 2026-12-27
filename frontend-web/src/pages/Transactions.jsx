@@ -254,6 +254,10 @@ export default function Transactions() {
   const [version, reload] = useState(0);
   const request = useRef(0);
   const refresh = useCallback(() => reload((n) => n + 1), []);
+  useEffect(() => {
+    window.addEventListener('safespend:synced', refresh);
+    return () => window.removeEventListener('safespend:synced', refresh);
+  }, [refresh]);
   const filter = useCallback((params) => setQuery((q) => ({ ...params, page: 1, limit: q.limit })), []);
   const pages = Math.max(1, Math.ceil(total / query.limit));
   useEffect(() => {
