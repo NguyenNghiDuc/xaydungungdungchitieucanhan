@@ -1,3 +1,4 @@
+import { categoryTotals } from '../services/transaction-parts.js';
 import { Router } from 'express';
 import { prisma } from '../config/prisma.js';
 import { serialize } from '../utils/serialize.js';
@@ -22,7 +23,7 @@ router.get('/forecast', async (req, res, next) => {
       prisma.transaction.aggregate({ where: { userId: req.userId, type: 'income', date: { gte: historyStart, lt: currentStart } }, _sum: { amount: true } }),
       prisma.transaction.aggregate({ where: { userId: req.userId, type: 'expense', date: { gte: historyStart, lt: currentStart } }, _sum: { amount: true } }),
       prisma.transaction.count({ where: { userId: req.userId, date: { gte: historyStart, lt: currentStart } } }),
-      prisma.transaction.groupBy({ by: ['categoryId'], where: { userId: req.userId, type: 'expense', date: { gte: historyStart, lt: currentStart } }, _sum: { amount: true } })
+      categoryTotals(prisma, { by: ['categoryId'], where: { userId: req.userId, type: 'expense', date: { gte: historyStart, lt: currentStart } }, _sum: { amount: true } })
     ]);
 
     const currentBalance = wallets.reduce((sum, wallet) => sum + Number(wallet.balance), 0);

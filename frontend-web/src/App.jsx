@@ -19,6 +19,7 @@ import Assets from './pages/Assets';
 import ExpenseGroups from './pages/ExpenseGroups';
 import Calendar from './pages/Calendar';
 import Recurring from './pages/Recurring';
+import { Ledger, Converter } from './pages/Money';
 import Transfers from './pages/Transfers';
 
 import Support from './pages/Support';
@@ -48,6 +49,9 @@ export default function App() {
       <Route path="/categories" element={<Categories />} />
       <Route path="/budgets" element={<Budgets />} />
       <Route path="/goals" element={<Goals />} />
+      <Route path="/installments" element={<Ledger key="installments" kind="installments" />} />
+      <Route path="/cards" element={<Ledger key="cards" kind="cards" />} />
+      <Route path="/currency" element={<Converter />} />
       <Route path="/debts" element={<Debts />} />
       <Route path="/assets" element={<Assets />} />
       <Route path="/transfers" element={<Transfers />} />

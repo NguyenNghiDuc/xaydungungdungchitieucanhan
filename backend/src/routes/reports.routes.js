@@ -1,3 +1,5 @@
+import { creditBalances } from '../services/credit.js';
+import { categoryTotals, withDetails, allocatedRows } from '../services/transaction-parts.js';
 import { verifiedEmailRequired } from '../middleware/auth.js';
 import { Router } from 'express';
 import { zipSync } from 'fflate';
@@ -44,10 +46,10 @@ async function groupedTimeline(userId, from, to, format) {
 
 async function reportData(userId, from, to) {
   const where = transactionWhere(userId, from, to);
-  const [income, expense, categories, daily, monthly, yearly, wallets, debts, goals, recent] = await Promise.all([
+  const [income, expense, categories, daily, monthly, yearly, wallets, debts, goals, recent, credit] = await Promise.all([
     prisma.transaction.aggregate({ where: { ...where, type: 'income' }, _sum: { amount: true } }),
     prisma.transaction.aggregate({ where: { ...where, type: 'expense' }, _sum: { amount: true } }),
-    prisma.transaction.groupBy({ by: ['categoryId'], where: { ...where, type: 'expense' }, _sum: { amount: true } }),
+    categoryTotals(prisma, { by: ['categoryId'], where: { ...where, type: 'expense' }, _sum: { amount: true } }),
     groupedTimeline(userId, from, to, '%Y-%m-%d'),
     groupedTimeline(userId, from, to, '%Y-%m'),
     groupedTimeline(userId, from, to, '%Y'),
@@ -55,9 +57,10 @@ async function reportData(userId, from, to) {
     prisma.debt.findMany({ where: { userId, status: { in: ['open', 'overdue'] } }, select: { type: true, principal: true, paidAmount: true } }),
     prisma.savingGoal.findMany({ where: { userId, status: 'active' }, select: { targetAmount: true, savedAmount: true } }),
     prisma.transaction.findMany({
-      where, include: { category: true, wallet: true },
+      where, include: withDetails,
       orderBy: { date: 'desc' }, take: 20
-    })
+    }),
+    creditBalances(prisma, userId)
   ]);
   const categoryIds = categories.map((item) => item.categoryId).filter(Boolean);
   const categoryRecords = categoryIds.length
@@ -78,7 +81,7 @@ async function reportData(userId, from, to) {
   // foreign-currency wallet balances without an explicit, reliable FX rate.
   const walletBalance = walletBalancesByCurrency.find((item) => item.currency === 'VND')?.balance || 0;
   const totalAssets = walletBalance + debtTotals.receivable;
-  const totalLiabilities = debtTotals.payable;
+  const totalLiabilities = debtTotals.payable + credit.total;
   const goalSaved = goals.reduce((sum, goal) => sum + Number(goal.savedAmount), 0);
   return serialize({
     income: Number(income._sum.amount || 0),
@@ -86,7 +89,7 @@ async function reportData(userId, from, to) {
     remaining: netIncome,
     totalAssets,
     walletBalancesByCurrency,
-    totalLiabilities,
+    totalLiabilities, credit,
     netWorth: totalAssets - totalLiabilities,
     savingsRate: Number(income._sum.amount || 0) > 0
       ? Math.round(netIncome / Number(income._sum.amount) * 10000) / 100
@@ -113,12 +116,12 @@ router.get('/spending-anomalies', async (req, res, next) => {
     const now = new Date();
     const currentStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const previousStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1));
-    const currentRows = await prisma.transaction.groupBy({
+    const currentRows = await categoryTotals(prisma, {
       by: ['categoryId'],
       where: { userId: req.userId, type: 'expense', date: { gte: currentStart, lt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)) }, categoryId: { not: null } },
       _sum: { amount: true }
     });
-    const previousRows = await prisma.transaction.groupBy({
+    const previousRows = await categoryTotals(prisma, {
       by: ['categoryId'],
       where: { userId: req.userId, type: 'expense', date: { gte: previousStart, lt: currentStart }, categoryId: { not: null } },
       _sum: { amount: true }
@@ -233,11 +236,11 @@ router.get('/export', verifiedEmailRequired, async (req, res, next) => {
     const format = z.enum(['csv', 'xlsx', 'pdf']).default('csv').parse(req.query.format);
     const transactions = await prisma.transaction.findMany({
       where: transactionWhere(req.userId, from, to),
-      include: { category: true, wallet: true },
+      include: withDetails,
       orderBy: { date: 'desc' },
       take: 10000
     });
-    const rows = transactions.map((item) => [
+    const rows = allocatedRows(transactions).map((item) => [
       item.date.toISOString(),
       item.type === 'income' ? 'Thu nhập' : 'Chi tiêu',
       item.category?.name || 'Khác',

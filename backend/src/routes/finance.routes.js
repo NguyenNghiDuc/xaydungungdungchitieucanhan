@@ -1,3 +1,4 @@
+import { categoryTotals, categorySum, partsSchema, validateParts, withDetails, snapshot } from '../services/transaction-parts.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
@@ -48,8 +49,8 @@ router.get('/dashboard', async (req, res, next) => {
       prisma.wallet.findMany({ where: { userId: req.userId } }),
       prisma.transaction.aggregate({ where: { userId: req.userId, type: 'income', date: { gte: start } }, _sum: { amount: true } }),
       prisma.transaction.aggregate({ where: { userId: req.userId, type: 'expense', date: { gte: start } }, _sum: { amount: true } }),
-      prisma.transaction.findMany({ where: { userId: req.userId }, include: { category: true, wallet: true }, orderBy: { date: 'desc' }, take: 8 }),
-      prisma.transaction.groupBy({ by: ['categoryId'], where: { userId: req.userId, type: 'expense', date: { gte: start } }, _sum: { amount: true } })
+      prisma.transaction.findMany({ where: { userId: req.userId }, include: withDetails, orderBy: { date: 'desc' }, take: 8 }),
+      categoryTotals(prisma, { by: ['categoryId'], where: { userId: req.userId, type: 'expense', date: { gte: start } }, _sum: { amount: true } })
     ]);
     const categories = await prisma.category.findMany({ where: { id: { in: categoryRows.map((row) => row.categoryId).filter(Boolean) }, userId: req.userId } });
     const categoryMap = new Map(categories.map((category) => [category.id, category]));
@@ -188,8 +189,17 @@ router.get('/transactions', async (req, res, next) => {
     const where = { userId: req.userId };
     if (query.type) where.type = query.type;
     if (query.walletId) where.walletId = query.walletId;
-    if (query.categoryId) where.categoryId = query.categoryId;
-    if (query.search) where.OR = [{ note: { contains: query.search } }, { merchant: { contains: query.search } }];
+    if (query.from && query.to && new Date(query.from) > new Date(query.to)) {
+      return res.status(400).json({ message: 'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.' });
+    }
+    if (query.categoryId) where.AND = [{ OR: [
+      { categoryId: query.categoryId }, { parts: { some: { categoryId: query.categoryId } } }
+    ] }];
+    if (query.search) where.OR = [
+      { note: { contains: query.search } }, { merchant: { contains: query.search } },
+      { category: { name: { contains: query.search } } },
+      { parts: { some: { category: { name: { contains: query.search } } } } }
+    ];
     if (query.from || query.to) where.date = {};
     if (query.from) where.date.gte = new Date(query.from);
     if (query.to) where.date.lte = new Date(query.to);
@@ -199,11 +209,13 @@ router.get('/transactions', async (req, res, next) => {
         ...(query.maxAmount ? { lte: query.maxAmount } : {})
       };
     }
-    const [items, total] = await Promise.all([
+    const [items, total] = await prisma.$transaction([
       prisma.transaction.findMany({
         where,
-        include: { category: true, wallet: true, receipt: { select: { id: true, originalName: true } } },
-        orderBy: { [query.sort]: query.order },
+        include: { ...withDetails, receipt: { select: { id: true, originalName: true } },
+          installmentPayment: { select: { id: true } }, cardPayment: { select: { id: true } },
+          _count: { select: { edits: true } } },
+        orderBy: [{ [query.sort]: query.order }, { id: query.order }],
         take: query.limit,
         skip: (query.page - 1) * query.limit
       }),
@@ -258,7 +270,7 @@ router.get('/transactions/:id', async (req, res, next) => {
   try {
     const transaction = await prisma.transaction.findFirst({
       where: { id: req.params.id, userId: req.userId },
-      include: { category: true, wallet: true, receipt: true, recurring: true }
+      include: { ...withDetails, receipt: true, recurring: true }
     });
     if (!transaction) return res.status(404).json({ message: 'Giao dịch không tồn tại' });
     res.json(serialize(transaction));
@@ -303,6 +315,7 @@ router.post('/transactions/risk-check', async (req, res, next) => {
 router.post('/transactions', async (req, res, next) => {
   try {
     const data = z.object({
+      parts: partsSchema,
       walletId: z.string().min(1),
       categoryId: z.string().nullable().optional(),
       type: z.enum(['income', 'expense']),
@@ -323,10 +336,12 @@ router.post('/transactions', async (req, res, next) => {
     if (risk.requiredConfirmation && !data.riskAcknowledged) {
       return res.status(409).json({ code: 'TRANSACTION_RISK_CONFIRMATION_REQUIRED', message: 'Giao dịch có dấu hiệu bất thường. Vui lòng kiểm tra và xác nhận trước khi lưu.', risk });
     }
-    const transactionData = { ...data };
-    delete transactionData.riskAcknowledged;
+    const { parts = [], riskAcknowledged, ...transactionData } = data;
     const transaction = await prisma.$transaction(async (tx) => {
-      const created = await tx.transaction.create({ data: { ...transactionData, userId: req.userId } });
+      await validateParts(tx, req.userId, data.type, data.amount, data.categoryId, parts);
+      const created = await tx.transaction.create({ data: {
+        ...transactionData, userId: req.userId, ...(parts.length && { parts: { create: parts } })
+      } });
       if (data.type === 'expense') {
         const debited = await tx.wallet.updateMany({
           where: { id: data.walletId, userId: req.userId, balance: { gte: data.amount } },
@@ -337,20 +352,21 @@ router.post('/transactions', async (req, res, next) => {
         await tx.wallet.update({ where: { id: data.walletId }, data: { balance: { increment: data.amount } } });
       }
       await notifyLowWalletBalance(tx, { userId: req.userId, walletId: data.walletId, now: created.date });
-      if (data.categoryId && data.type === 'expense') {
-        await notifyBudgetThresholds(tx, { userId: req.userId, categoryId: data.categoryId, transactionDate: created.date });
-        await notifySpendingAnomaly(tx, { userId: req.userId, categoryId: data.categoryId, transactionDate: created.date });
+      if (data.type === 'expense') for (const categoryId of [data.categoryId, ...parts.map(p => p.categoryId)].filter(Boolean)) {
+        await notifyBudgetThresholds(tx, { userId: req.userId, categoryId, transactionDate: created.date });
+        await notifySpendingAnomaly(tx, { userId: req.userId, categoryId, transactionDate: created.date });
       }
       return created;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     res.status(201).json(serialize(await prisma.transaction.findUnique({
-      where: { id: transaction.id }, include: { category: true, wallet: true }
+      where: { id: transaction.id }, include: withDetails
     })));
   } catch (error) { next(error); }
 });
 router.put('/transactions/:id', async (req, res, next) => {
   try {
     const data = z.object({
+      parts: partsSchema,
       walletId: z.string().min(1).optional(),
       categoryId: z.string().nullable().optional(),
       type: z.enum(['income', 'expense']).optional(),
@@ -376,9 +392,12 @@ router.put('/transactions/:id', async (req, res, next) => {
     await prisma.$transaction(async (tx) => {
       const current = await tx.transaction.findFirst({
         where: { id: old.id, userId: req.userId },
-        include: { debtPayment: { select: { id: true } }, goalContribution: { select: { id: true } } }
+        include: { ...withDetails, installmentPayment: true, cardPayment: true, debtPayment: { select: { id: true } }, goalContribution: { select: { id: true } } }
       });
       if (!current) throw Object.assign(new Error('Giao dịch không tồn tại'), { status: 404 });
+      if (current.installmentPayment || current.cardPayment) {
+        throw Object.assign(new Error('Hãy hoàn tác khoản thanh toán trong mục Trả góp hoặc Thẻ tín dụng.'), { status: 409 });
+      }
       if (current.debtPayment) {
         throw Object.assign(new Error('Không thể sửa trực tiếp giao dịch thanh toán nợ. Hãy hoàn tác thanh toán từ mục khoản nợ.'), {
           status: 409,
@@ -403,7 +422,13 @@ router.put('/transactions/:id', async (req, res, next) => {
       }))) {
         throw Object.assign(new Error('Danh mục không hợp lệ với tài khoản hoặc loại giao dịch'), { status: 400 });
       }
-      const updateData = { ...data };
+      const { parts, ...updateData } = data;
+      if (parts !== undefined) {
+        await validateParts(tx, req.userId, nextType, nextAmount, nextCategoryId, parts);
+        updateData.parts = { deleteMany: {}, create: parts };
+      } else if (current.parts.length && (nextCategoryId || nextType !== current.type || !current.amount.equals(nextAmount))) {
+        throw Object.assign(new Error('Hãy cập nhật các phần chia của giao dịch.'), { status: 400 });
+      }
       if (data.categoryId === undefined && data.type && data.type !== current.type && current.categoryId && !nextCategoryId) {
         updateData.categoryId = null;
       } else if (data.categoryId === undefined && data.type && data.type !== current.type && current.categoryId) {
@@ -457,18 +482,23 @@ router.put('/transactions/:id', async (req, res, next) => {
         }
       }
 
-      const updated = await tx.transaction.update({ where: { id: current.id }, data: updateData });
+      const updated = await tx.transaction.update({ where: { id: current.id }, data: updateData, include: withDetails });
+      const before = snapshot(current);
+      const after = snapshot(updated);
+      if (JSON.stringify(before) !== JSON.stringify(after)) {
+        await tx.transactionEdit.create({ data: { transactionId: updated.id, before, after } });
+      }
       await notifyLowWalletBalance(tx, { userId: req.userId, walletId: current.walletId });
       if (updated.walletId !== current.walletId) {
         await notifyLowWalletBalance(tx, { userId: req.userId, walletId: updated.walletId });
       }
-      if (updated.categoryId && updated.type === 'expense') {
-        await notifyBudgetThresholds(tx, { userId: req.userId, categoryId: updated.categoryId, transactionDate: updated.date });
-        await notifySpendingAnomaly(tx, { userId: req.userId, categoryId: updated.categoryId, transactionDate: updated.date });
+      if (updated.type === 'expense') for (const categoryId of [updated.categoryId, ...updated.parts.map(p => p.categoryId)].filter(Boolean)) {
+        await notifyBudgetThresholds(tx, { userId: req.userId, categoryId, transactionDate: updated.date });
+        await notifySpendingAnomaly(tx, { userId: req.userId, categoryId, transactionDate: updated.date });
       }
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     res.json(serialize(await prisma.transaction.findUnique({
-      where: { id: old.id }, include: { category: true, wallet: true }
+      where: { id: old.id }, include: withDetails
     })));
   } catch (error) { next(error); }
 });
@@ -479,9 +509,12 @@ router.delete('/transactions/:id', async (req, res, next) => {
     await prisma.$transaction(async (tx) => {
       const current = await tx.transaction.findFirst({
         where: { id: old.id, userId: req.userId },
-        include: { receipt: { select: { id: true } }, recurringRun: { select: { id: true } }, debtPayment: { select: { id: true } }, goalContribution: { select: { id: true } } }
+        include: { parts: true, edits: true, installmentPayment: true, cardPayment: true, receipt: { select: { id: true } }, recurringRun: { select: { id: true } }, debtPayment: { select: { id: true } }, goalContribution: { select: { id: true } } }
       });
       if (!current) throw Object.assign(new Error('Giao dịch không tồn tại'), { status: 404 });
+      if (current.installmentPayment || current.cardPayment) {
+        throw Object.assign(new Error('Hãy hoàn tác khoản thanh toán trong mục Trả góp hoặc Thẻ tín dụng.'), { status: 409 });
+      }
       if (current.debtPayment) {
         throw Object.assign(new Error('Không thể xóa trực tiếp giao dịch thanh toán nợ. Hãy hoàn tác thanh toán từ mục khoản nợ.'), {
           status: 409,
@@ -508,7 +541,7 @@ router.delete('/transactions/:id', async (req, res, next) => {
           ? 'Số dư ví không đủ để hoàn tác khoản thu này. Hãy điều chỉnh số dư hoặc các giao dịch liên quan trước.'
           : 'Ví không tồn tại hoặc không thuộc tài khoản.'), { status: 409 });
       }
-      const { debtPayment, goalContribution, receipt, recurringRun, ...fields } = current;
+      const { debtPayment, goalContribution, receipt, recurringRun, installmentPayment, cardPayment, ...fields } = current;
       await tx.deletedTransaction.create({ data: {
         id: current.id, userId: req.userId,
         snapshot: JSON.parse(JSON.stringify({ ...fields, receiptId: receipt?.id, runId: recurringRun?.id })),
@@ -523,7 +556,7 @@ router.delete('/transactions/:id', async (req, res, next) => {
 
 async function budgetResponse(budget, userId) {
   const range = budget.endDate ? { startDate: budget.startDate, endDate: budget.endDate } : getBudgetRange(budget.startDate, budget.period);
-  const spent = await prisma.transaction.aggregate({
+  const spent = await categorySum(prisma, {
     where: {
       userId, categoryId: budget.categoryId, type: 'expense',
       date: { gte: range.startDate, lte: range.endDate }

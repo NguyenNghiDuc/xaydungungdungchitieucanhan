@@ -5,7 +5,7 @@ import {
   LayoutDashboard, WalletCards, ArrowLeftRight, PiggyBank, Bot, LogOut,
   User, Tags, Goal, HandCoins, Bell, FileChartColumn, Settings as SettingsIcon,
   Shield, CalendarDays, Users, Repeat, Landmark, Menu, X, ChevronLeft,
-  ChevronRight, Sparkles, LifeBuoy
+  ChevronRight, Sparkles, LifeBuoy, CreditCard, CalendarClock, Coins
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import FloatingAIChat from '../components/FloatingAIChat';
@@ -27,6 +27,8 @@ const navigationGroups = [
       ['/budgets', PiggyBank, 'Ngân sách'],
       ['/goals', Goal, 'Mục tiêu'],
       ['/debts', HandCoins, 'Khoản nợ'],
+      ['/installments', CalendarClock, 'Trả góp'],
+      ['/cards', CreditCard, 'Thẻ tín dụng'],
       ['/assets', Landmark, 'Tài sản ròng'],
     ],
   },
@@ -42,6 +44,7 @@ const navigationGroups = [
   {
     title: 'Tiện ích',
     items: [
+      ['/currency', Coins, 'Quy đổi ngoại tệ'],
       ['/notifications', Bell, 'Thông báo'],
       ['/ai', Bot, 'Trợ lý AI'],
       ['/support', LifeBuoy, 'Trung tâm hỗ trợ'],

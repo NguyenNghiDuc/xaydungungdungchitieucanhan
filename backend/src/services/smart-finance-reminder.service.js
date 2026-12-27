@@ -1,3 +1,4 @@
+import { allocatedRows } from './transaction-parts.js';
 import { prisma } from '../config/prisma.js';
 import { createNotification } from './notification.service.js';
 
@@ -33,7 +34,7 @@ export async function runSmartFinanceReminders(now = new Date()) {
     const [transactions, budgets, goals] = await Promise.all([
       prisma.transaction.findMany({
         where: { userId: user.id, date: { gte: historyStart, lt: weekEnd } },
-        include: { wallet: { select: { currency: true } } },
+        include: { parts: { select: { categoryId: true, amount: true } }, wallet: { select: { currency: true } } },
         orderBy: { date: 'asc' }, take: 5000
       }),
       prisma.budget.findMany({
@@ -45,7 +46,7 @@ export async function runSmartFinanceReminders(now = new Date()) {
         select: { targetAmount: true, savedAmount: true, deadline: true }
       })
     ]);
-    const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
+    const vnd = allocatedRows(transactions).filter((item) => (item.wallet?.currency || 'VND') === 'VND');
     const history = vnd.filter((item) => item.type === 'expense' && item.date < monthStart);
     const dailyBaseline = history.reduce((sum, item) => sum + Number(item.amount), 0) / 3 / 30;
     const goalReserve = goals.reduce((sum, goal) => {

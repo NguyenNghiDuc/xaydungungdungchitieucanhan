@@ -1,3 +1,4 @@
+import { categorySum } from './transaction-parts.js';
 import { sendPushToUser } from './push.service.js';
 import { prisma } from '../config/prisma.js';
 
@@ -38,7 +39,7 @@ export async function notifyBudgetThresholds(tx, { userId, categoryId, transacti
     include: { category: true }
   });
   for (const budget of budgets) {
-    const spent = await tx.transaction.aggregate({
+    const spent = await categorySum(tx, {
       where: {
         userId,
         categoryId,
@@ -103,11 +104,11 @@ export async function notifySpendingAnomaly(tx, { userId, categoryId, transactio
   const nextMonth = new Date(Date.UTC(transactionDate.getUTCFullYear(), transactionDate.getUTCMonth() + 1, 1));
   const priorStart = new Date(Date.UTC(transactionDate.getUTCFullYear(), transactionDate.getUTCMonth() - 3, 1));
   const [current, prior] = await Promise.all([
-    tx.transaction.aggregate({
+    categorySum(tx, {
       where: { userId, categoryId, type: 'expense', date: { gte: monthStart, lt: nextMonth }, wallet: { currency: 'VND' } },
       _sum: { amount: true }
     }),
-    tx.transaction.aggregate({
+    categorySum(tx, {
       where: { userId, categoryId, type: 'expense', date: { gte: priorStart, lt: monthStart }, wallet: { currency: 'VND' } },
       _sum: { amount: true }
     })

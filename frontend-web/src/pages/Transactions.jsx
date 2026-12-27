@@ -1,43 +1,588 @@
-import TransactionTools, { saveTransaction } from '../components/TransactionTools';
-import { useEffect, useState } from 'react';
-import { Edit2, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Edit2,
+  Plus,
+  Search,
+  Trash2,
+  Star,
+  History,
+  SlidersHorizontal,
+  ChevronLeft,
+  ChevronRight,
+  X
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { api } from '../services/api';
+import TransactionTools from '../components/TransactionTools';
+import TransactionEditor, { Dialog, money, errorMessage } from '../components/TransactionEditor';
 import '../styles/Transactions.css';
 
-const money = (v) => new Intl.NumberFormat('vi-VN', { style:'currency', currency:'VND' }).format(v || 0);
-export default function Transactions() {
-  const [items,setItems]=useState([]); const [categories,setCategories]=useState([]); const [wallets,setWallets]=useState([]);
-  const [search,setSearch]=useState(''); const [open,setOpen]=useState(false); const [message,setMessage]=useState(''); const [editingId,setEditingId]=useState(null); const [receiptId,setReceiptId]=useState(null); const [receiptBusy,setReceiptBusy]=useState(false);
-  const [form,setForm]=useState({ type:'expense', walletId:'', categoryId:'', amount:'', merchant:'', note:'', date:new Date().toISOString().slice(0,10) });
-  const load=async()=>{try{const [t,c,w]=await Promise.all([api.get('/transactions'),api.get('/categories'),api.get('/wallets')]);setItems(t.data);setCategories(c.data);setWallets(w.data);setForm((f)=>({...f,walletId:f.walletId||w.data[0]?.id||'',categoryId:f.categoryId||c.data.find(x=>x.type===f.type)?.id||''}));}catch(err){setMessage(err.response?.data?.message||'Không thể tải dữ liệu giao dịch')}};
-  useEffect(()=>{load()},[]);
-  const submit=async(e)=>{e.preventDefault();try{const payload={...form,amount:Number(form.amount),date:new Date(form.date).toISOString(),categoryId:form.categoryId||null};if(editingId){await api.put(`/transactions/${editingId}`,payload);setMessage('Đã cập nhật giao dịch')}else{const saved=await saveTransaction(payload);if(!saved)return;setOpen(false);setEditingId(null);setReceiptId(null);setMessage('Đã thêm giao dịch');if(receiptId){try{await api.post(`/receipts/${receiptId}/attach`,{transactionId:saved.id})}catch{setMessage('Giao dịch đã lưu, nhưng chưa gắn được hóa đơn. Hóa đơn vẫn có trong lịch sử.')}}}setOpen(false);setEditingId(null);setReceiptId(null);await load();}catch(err){setMessage(err.response?.data?.message||'Không thể lưu giao dịch')}};
-  const closeForm=async()=>{const uploadedReceiptId=receiptId;setOpen(false);setEditingId(null);setReceiptId(null);if(uploadedReceiptId){try{await api.delete(`/receipts/${uploadedReceiptId}`)}catch(err){setMessage(err.response?.data?.message||'Không thể xóa ảnh hóa đơn chưa sử dụng')}}};
-  const edit=(t)=>{setEditingId(t.id);setReceiptId(null);setForm({type:t.type,walletId:t.walletId,categoryId:t.categoryId||'',amount:String(t.amount),merchant:t.merchant||'',note:t.note||'',date:new Date(t.date).toISOString().slice(0,10)});setOpen(true)};
-  const remove=async(id)=>{if(!confirm('Chuyển giao dịch vào thùng rác trong 30 ngày?'))return;try{await api.delete(`/transactions/${id}`);setMessage('Đã chuyển giao dịch vào thùng rác trong 30 ngày');await load()}catch(err){setMessage(err.response?.data?.message||'Không thể xóa giao dịch')}};
-  const classify=async()=>{if(!form.note&&!form.merchant)return;try{const {data}=await api.post('/ai/classify',{text:`${form.merchant} ${form.note}`});setForm((f)=>({...f,type:data.type||f.type,categoryId:data.categoryId||f.categoryId}));setMessage(`Đã phân loại (${data.source==='ollama'?'AI':'gợi ý cục bộ'})`)}catch(err){setMessage(err.response?.data?.message||'Không thể phân loại giao dịch')}};
-  const readReceipt=async(event)=>{const file=event.target.files?.[0];if(!file)return;if(file.size>10*1024*1024){setMessage('Ảnh hóa đơn không được vượt quá 10MB');return}const data=new FormData();data.append('image',file);setReceiptBusy(true);try{const result=(await api.post('/receipts',data)).data;setReceiptId(result.id);setForm((current)=>({...current,merchant:result.extracted?.merchant||current.merchant,note:result.extracted?.note||current.note,amount:result.extracted?.amount?String(result.extracted.amount):current.amount,date:result.extracted?.date?new Date(result.extracted.date).toISOString().slice(0,10):current.date}));setMessage('Đã đọc hóa đơn. Hãy kiểm tra và chỉnh sửa dữ liệu trước khi lưu giao dịch.')}catch(err){setMessage(err.response?.data?.message||'Không thể đọc hóa đơn')}finally{setReceiptBusy(false);event.target.value=''}};
-  const filtered=items.filter((t)=>`${t.note||''} ${t.merchant||''} ${t.category?.name||''}`.toLowerCase().includes(search.toLowerCase()));
-  return <div><div className="flex items-center justify-between"><div><p className="text-sm text-slate-500">Quản lý dòng tiền</p><h1 className="mt-1 text-2xl font-bold">Giao dịch</h1></div><button onClick={()=>setOpen(true)} className="btn-primary"><Plus size={18}/>Thêm giao dịch</button></div>
-    <TransactionTools categories={categories} wallets={wallets} reload={load} />
-    {message&&<div className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{message}</div>}
-    <div className="card mt-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-slate-400" size={19}/>
+const blank = {
+  search: '',
+  from: '',
+  to: '',
+  minAmount: '',
+  maxAmount: '',
+  walletId: '',
+  type: '',
+  categoryId: '',
+  sort: 'date',
+  order: 'desc'
+};
+const date = (value) => new Date(value).toLocaleDateString('vi-VN');
+const label = (type) => (type === 'expense' ? 'Chi' : 'Thu');
+
+function Filters({ wallets, categories, onChange }) {
+  const [values, setValues] = useState(blank);
+  const previous = useRef(blank);
+  const [expanded, setExpanded] = useState(false);
+  const change = (key, value) => setValues((prev) => ({ ...prev, [key]: value }));
+  const invalid =
+    (values.from && values.to && values.from > values.to) ||
+    (values.minAmount && values.maxAmount && Number(values.minAmount) > Number(values.maxAmount)) ||
+    Number(values.minAmount) < 0 ||
+    (values.maxAmount && Number(values.maxAmount) <= 0);
+  const count = ['from', 'to', 'walletId', 'type', 'categoryId', 'minAmount', 'maxAmount'].filter(
+    (k) => values[k]
+  ).length;
+  useEffect(() => {
+    if (invalid || previous.current === values) return;
+    const timeout = setTimeout(() => {
+      const params = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''));
+      if (Number(params.minAmount) === 0) delete params.minAmount;
+      if (values.from) params.from = new Date(values.from + 'T00:00:00').toISOString();
+      if (values.to) params.to = new Date(values.to + 'T23:59:59.999').toISOString();
+      previous.current = values;
+      onChange(params);
+    }, 250);
+    return () => clearTimeout(timeout);
+  }, [values, invalid, onChange]);
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 grow basis-64">
+          <Search size={17} className="absolute left-3 top-3.5 text-slate-400" />
           <input
-            className="input !h-12 !rounded-xl !border-slate-200 !bg-slate-50/70 !pl-12 !pr-12 text-sm shadow-sm transition placeholder:text-slate-400 hover:!border-slate-300 focus:!border-emerald-500 focus:!bg-white focus:!ring-4 focus:!ring-emerald-500/10"
-            placeholder="Tìm giao dịch theo tên, ghi chú hoặc danh mục..."
+            type="search"
+            maxLength={100}
+            className="input pl-10"
+            placeholder="Tìm ghi chú, nơi giao dịch, danh mục…"
             aria-label="Tìm kiếm giao dịch"
-            value={search}
-            onChange={(e)=>setSearch(e.target.value)}
+            value={values.search}
+            onChange={(e) => change('search', e.target.value)}
           />
-          {search && <button type="button" onClick={()=>setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700" aria-label="Xóa nội dung tìm kiếm"><span className="text-lg leading-none">×</span></button>}
         </div>
-        <p className="shrink-0 text-xs font-medium text-slate-400">{search ? `${filtered.length} kết quả` : `${items.length} giao dịch`}</p>
+        <button
+          className={expanded ? 'btn-primary' : 'btn-secondary'}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <SlidersHorizontal size={16} />
+          Bộ lọc{count ? ' (' + count + ')' : ''}
+        </button>
+        <button className="p-2 font-semibold text-emerald-700" onClick={() => setValues(blank)}>
+          Đặt lại
+        </button>
       </div>
-      <div className="mt-5 overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-slate-400"><tr><th className="pb-3">Giao dịch</th><th>Ví</th><th>Danh mục</th><th>Ngày</th><th className="text-right">Số tiền</th><th></th></tr></thead><tbody>{filtered.map((t)=><tr key={t.id} className="border-b last:border-0"><td className="py-3"><p className="font-medium">{t.merchant||t.note||'Không có ghi chú'}</p><p className="text-xs text-slate-400">{t.note}</p></td><td>{t.wallet?.name}</td><td>{t.category?.name||'Chưa phân loại'}</td><td>{new Date(t.date).toLocaleDateString('vi-VN')}</td><td className={`text-right font-bold ${t.type==='income'?'text-emerald-600':'text-rose-500'}`}>{t.type==='income'?'+':'-'}{money(t.amount)}</td><td className="whitespace-nowrap pl-3"><button onClick={()=>edit(t)} className="mr-2 text-slate-400 hover:text-emerald-600" aria-label="Sửa giao dịch"><Edit2 size={17}/></button><button onClick={()=>remove(t.id)} className="text-slate-400 hover:text-red-500" aria-label="Xóa giao dịch"><Trash2 size={17}/></button></td></tr>)}</tbody></table>{!filtered.length&&<p className="py-10 text-center text-sm text-slate-400">Chưa có giao dịch phù hợp</p>}</div>
+      {expanded && (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <label>
+            Loại giao dịch
+            <select
+              className="input mt-1"
+              value={values.type}
+              onChange={(e) => setValues({ ...values, type: e.target.value, categoryId: '' })}
+            >
+              <option value="">Tất cả</option>
+              <option value="expense">Chi tiêu</option>
+              <option value="income">Thu nhập</option>
+            </select>
+          </label>
+          <label>
+            Ví
+            <select
+              className="input mt-1"
+              value={values.walletId}
+              onChange={(e) => change('walletId', e.target.value)}
+            >
+              <option value="">Tất cả ví</option>
+              {wallets.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} · {w.currency}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Danh mục
+            <select
+              className="input mt-1"
+              value={values.categoryId}
+              onChange={(e) => change('categoryId', e.target.value)}
+            >
+              <option value="">Mọi danh mục</option>
+              {categories
+                .filter((c) => !values.type || c.type === values.type)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            Sắp xếp
+            <select
+              className="input mt-1"
+              value={values.sort + '-' + values.order}
+              onChange={(e) => {
+                const [sort, order] = e.target.value.split('-');
+                setValues({ ...values, sort, order });
+              }}
+            >
+              <option value="date-desc">Mới nhất</option>
+              <option value="date-asc">Cũ nhất</option>
+              <option value="amount-desc">Số tiền giảm dần</option>
+              <option value="amount-asc">Số tiền tăng dần</option>
+              <option value="createdAt-desc">Vừa nhập</option>
+            </select>
+          </label>
+          {[
+            ['from', 'Từ ngày'],
+            ['to', 'Đến ngày'],
+            ['minAmount', 'Số tiền tối thiểu'],
+            ['maxAmount', 'Số tiền tối đa']
+          ].map(([key, title], i) => (
+            <label key={key}>
+              {title}
+              <input
+                className="input mt-1 min-w-0"
+                type={i < 2 ? 'date' : 'number'}
+                min={i < 2 ? '0001-01-01' : i === 2 ? '0' : '0.01'}
+                step={i < 2 ? 1 : '0.01'}
+                max={i < 2 ? '9999-12-31' : undefined}
+                value={values[key]}
+                onChange={(e) => change(key, e.target.value)}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+      {invalid && (
+        <p role="alert" className="text-rose-600">
+          Kiểm tra lại khoảng ngày hoặc số tiền tối thiểu và tối đa.
+        </p>
+      )}
     </div>
-    {open&&<div className="fixed inset-0 z-20 grid place-items-center bg-slate-950/40 p-4"><form onSubmit={submit} className="max-h-[95vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-lg font-bold">{editingId?'Sửa giao dịch':'Thêm giao dịch'}</h2><button type="button" onClick={closeForm} className="text-slate-400">×</button></div><div className="mt-5 grid gap-4 sm:grid-cols-2"><div><label className="label">Loại</label><select className="input" value={form.type} onChange={(e)=>setForm({...form,type:e.target.value,categoryId:categories.find(c=>c.type===e.target.value)?.id||''})}><option value="expense">Chi tiêu</option><option value="income">Thu nhập</option></select></div><div><label className="label">Số tiền</label><input className="input" type="number" min="0.01" step="0.01" value={form.amount} onChange={(e)=>setForm({...form,amount:e.target.value})} required/></div><div><label className="label">Ví</label><select className="input" value={form.walletId} onChange={(e)=>setForm({...form,walletId:e.target.value})} required>{wallets.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></div><div><label className="label">Danh mục</label><select className="input" value={form.categoryId} onChange={(e)=>setForm({...form,categoryId:e.target.value})}><option value="">Chưa phân loại</option>{categories.filter(c=>c.type===form.type).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div><div><label className="label">Ngày</label><input className="input" type="date" value={form.date} onChange={(e)=>setForm({...form,date:e.target.value})}/></div><div><label className="label">Nơi giao dịch</label><input className="input" value={form.merchant} onChange={(e)=>setForm({...form,merchant:e.target.value})}/></div><div className="sm:col-span-2"><label className="label">Ghi chú</label><div className="flex gap-2"><input className="input" value={form.note} onChange={(e)=>setForm({...form,note:e.target.value})}/><button type="button" onClick={classify} className="btn-secondary" title="Phân loại bằng AI"><Upload size={17}/></button></div></div>{!editingId&&<div className="sm:col-span-2"><label className="label">Hóa đơn (OCR)</label><label className="btn-secondary w-full cursor-pointer justify-center"><Upload size={17}/>{receiptBusy?'Đang đọc…':'Chụp hoặc tải ảnh hóa đơn'}<input type="file" accept="image/*" capture="environment" className="hidden" onChange={readReceipt} disabled={receiptBusy}/></label>{receiptId&&<p className="mt-2 text-xs text-emerald-700">Hóa đơn đã lưu, thông tin OCR có thể chỉnh sửa trước khi tạo giao dịch.</p>}</div>}</div><p className="mt-4 text-xs text-slate-500">SafeSpend sẽ kiểm tra giao dịch trùng, số tiền bất thường và tần suất giao dịch trước khi lưu. Nếu có cảnh báo, bạn cần xác nhận thủ công.</p><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={closeForm} className="btn-secondary">Hủy</button><button className="btn-primary" disabled={receiptBusy}>Lưu giao dịch</button></div></form></div>}
-  </div>;
+  );
+}
+
+function Revision({ title, value }) {
+  return (
+    <div className="min-w-0 break-words rounded-xl border p-3 text-sm">
+      <p className="mb-1 text-xs font-semibold text-slate-500">{title}</p>
+      <p className="font-semibold">
+        {label(value.type)} · {money(value.amount, value.currency)}
+      </p>
+      <p>
+        {value.wallet} · {date(value.date)}
+      </p>
+      {value.parts.length ? (
+        value.parts.map((p, i) => (
+          <p key={i}>
+            {p.category || 'Khác'} · {money(p.amount, value.currency)}
+          </p>
+        ))
+      ) : (
+        <p>{value.category || 'Chưa phân loại'}</p>
+      )}
+      <p>{value.merchant}</p>
+      <p>{value.note}</p>
+    </div>
+  );
+}
+
+function HistoryDialog({ row, onClose }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api
+      .get('/money/transactions/' + row.id + '/history')
+      .then((r) => setData(r.data))
+      .catch((err) => setError(errorMessage(err)));
+  }, [row.id]);
+  return (
+    <Dialog title="Lịch sử chỉnh sửa" onClose={onClose}>
+      <p className="break-words font-semibold">{row.note || row.merchant || label(row.type)}</p>
+      {error && (
+        <p role="alert" className="text-rose-600">
+          {error}
+        </p>
+      )}
+      {!data && !error && <p>Đang tải…</p>}
+      {data?.edits.map((edit) => (
+        <article className="mt-4" key={edit.id}>
+          <p className="mb-2 text-xs text-slate-500">{new Date(edit.createdAt).toLocaleString('vi-VN')}</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Revision title="Trước khi sửa" value={edit.before} />
+            <Revision title="Sau khi sửa" value={edit.after} />
+          </div>
+        </article>
+      ))}
+      {data && !data.edits.length && <p className="mt-4 text-sm">Chưa ghi nhận lần chỉnh sửa nào.</p>}
+      {data && (
+        <p className="mt-4 text-sm text-slate-500">Tạo lúc {new Date(data.createdAt).toLocaleString('vi-VN')}</p>
+      )}
+    </Dialog>
+  );
+}
+
+export default function Transactions() {
+  const [items, setItems] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [wallets, setWallets] = useState([]);
+  const [templates, setTemplates] = useState([]);
+  const [query, setQuery] = useState({ page: 1, limit: 20 });
+  const [total, setTotal] = useState(0);
+  const [editor, setEditor] = useState(null);
+  const [history, setHistory] = useState(null);
+  const [favorite, setFavorite] = useState(null);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [version, reload] = useState(0);
+  const request = useRef(0);
+  const refresh = useCallback(() => reload((n) => n + 1), []);
+  const filter = useCallback((params) => setQuery((q) => ({ ...params, page: 1, limit: q.limit })), []);
+  const pages = Math.max(1, Math.ceil(total / query.limit));
+  useEffect(() => {
+    let active = true;
+    Promise.all([api.get('/wallets'), api.get('/categories'), api.get('/money/templates')])
+      .then(([w, c, t]) => {
+        if (active) {
+          setWallets(w.data);
+          setCategories(c.data);
+          setTemplates(t.data);
+        }
+      })
+      .catch((err) => {
+        if (active) setError(errorMessage(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [version]);
+  useEffect(() => {
+    const current = ++request.current;
+    setLoading(true);
+    setError('');
+    api
+      .get('/transactions', { params: query })
+      .then(({ data, headers }) => {
+        if (request.current !== current) return;
+        const n = Number(headers['x-total-count'] ?? data.length);
+        const last = Math.max(1, Math.ceil(n / query.limit));
+        if (query.page > last) {
+          setQuery((q) => ({ ...q, page: last }));
+          return;
+        }
+        setItems(data);
+        setTotal(n);
+      })
+      .catch((err) => {
+        if (request.current === current) {
+          setError(errorMessage(err));
+          setItems([]);
+          setTotal(0);
+        }
+      })
+      .finally(() => {
+        if (request.current === current) setLoading(false);
+      });
+    return () => {
+      request.current++;
+    };
+  }, [query, version]);
+  async function act(fn, success) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await fn();
+      setMessage(success);
+      setFavorite(null);
+      refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function fromTemplate(draft) {
+    const valid = (id) => (categories.some((c) => c.id === id && c.type === draft.type) ? id : '');
+    setEditor({
+      ...draft,
+      walletId: wallets.some((w) => w.id === draft.walletId && w.currency === draft.currency)
+        ? draft.walletId
+        : '',
+      categoryId: valid(draft.categoryId),
+      parts: draft.parts.map((p) => ({ ...p, categoryId: valid(p.categoryId) }))
+    });
+  }
+  return (
+    <div className="page-transactions min-w-0 pb-20">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm text-slate-500">Quản lý dòng tiền</p>
+          <h1 className="mt-1 text-2xl font-bold">Giao dịch</h1>
+        </div>
+        <button className="btn-primary" onClick={() => setEditor({})}>
+          <Plus size={17} />
+          Thêm giao dịch
+        </button>
+      </header>
+      <TransactionTools categories={categories} wallets={wallets} reload={refresh} />
+      {message && (
+        <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
+          {message}
+        </p>
+      )}
+      {error && !favorite && (
+        <p role="alert" className="mt-4 text-sm text-rose-600">
+          {error}
+        </p>
+      )}
+      {templates.length > 0 && (
+        <section className="mt-5">
+          <h2 className="mb-2 text-sm font-semibold">Giao dịch yêu thích</h2>
+          <div className="flex flex-wrap gap-2">
+            {templates.map((t) => (
+              <div
+                key={t.id}
+                className="flex max-w-full items-center rounded-xl border border-emerald-200 bg-white text-sm"
+              >
+                <button
+                  className="flex min-w-0 flex-wrap items-center gap-2 break-all p-3 text-left"
+                  onClick={() => fromTemplate(t.draft)}
+                >
+                  <Star size={15} className="shrink-0 fill-amber-400 text-amber-500" />
+                  <b>{t.name}</b>
+                  {money(t.draft.amount, t.draft.currency)}
+                </button>
+                <button
+                  className="p-3 text-slate-500"
+                  aria-label={'Xóa mẫu ' + t.name}
+                  disabled={busy}
+                  onClick={() =>
+                    window.confirm('Xóa mẫu ' + t.name + '?') &&
+                    act(() => api.delete('/money/templates/' + t.id), 'Đã xóa mẫu.')
+                  }
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      <section className="card mt-5 min-w-0">
+        <Filters wallets={wallets} categories={categories} onChange={filter} />
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
+          <span aria-live="polite">{loading ? 'Đang tải…' : total + ' giao dịch'}</span>
+          <label>
+            Hiển thị{' '}
+            <select
+              className="rounded-lg border p-1"
+              value={query.limit}
+              onChange={(e) => setQuery({ ...query, page: 1, limit: Number(e.target.value) })}
+            >
+              {[10, 20, 50, 100].map((n) => (
+                <option key={n} value={n}>
+                  {n} dòng
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className={'mt-2 divide-y ' + (loading ? 'opacity-50' : '')} aria-busy={loading}>
+          {items.map((t) => (
+            <article
+              key={t.id}
+              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 text-sm xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]"
+            >
+              <div className="min-w-0 break-words">
+                <p className="font-semibold">{t.merchant || t.note || 'Không có ghi chú'}</p>
+                {t.merchant && t.note && <p className="text-xs text-slate-500">{t.note}</p>}
+                <p className="mt-1 text-xs text-slate-500">
+                  {t.wallet?.name} · {date(t.date)}
+                </p>
+              </div>
+              <div className="col-start-1 row-start-2 min-w-0 break-words text-xs text-slate-500 xl:col-start-auto xl:row-start-auto">
+                {t.parts.length
+                  ? t.parts.map((p) => (
+                      <p key={p.id}>
+                        {p.category?.name || 'Khác'} · {money(p.amount, t.wallet.currency)}
+                      </p>
+                    ))
+                  : t.category?.name || 'Chưa phân loại'}
+              </div>
+              <b
+                className={
+                  'break-words text-right tabular-nums ' +
+                  (t.type === 'income' ? 'text-emerald-700' : 'text-rose-600')
+                }
+              >
+                {t.type === 'income' ? '+' : '−'}
+                {money(t.amount, t.wallet.currency)}
+              </b>
+              <div className="col-span-2 flex justify-end xl:col-span-1">
+                {t.cardPayment || t.installmentPayment ? (
+                  <Link
+                    className="p-2 text-xs font-semibold text-emerald-700"
+                    to={t.cardPayment ? '/cards' : '/installments'}
+                  >
+                    {t.cardPayment ? 'Xem thẻ' : 'Xem kỳ trả góp'}
+                  </Link>
+                ) : (
+                  <>
+                    <button
+                      className="p-2 text-amber-600"
+                      title="Lưu mẫu yêu thích"
+                      aria-label="Lưu mẫu yêu thích"
+                      onClick={() => {
+                        setError('');
+                        setFavorite(t);
+                      }}
+                    >
+                      <Star size={17} />
+                    </button>
+                    <button
+                      className="flex items-center gap-1 p-2 text-slate-500"
+                      aria-label="Lịch sử chỉnh sửa"
+                      title="Lịch sử chỉnh sửa"
+                      onClick={() => setHistory(t)}
+                    >
+                      <History size={17} />
+                      {t._count.edits || ''}
+                    </button>
+                    <button
+                      className="p-2 text-emerald-700"
+                      aria-label="Sửa giao dịch"
+                      title="Sửa giao dịch"
+                      onClick={() => setEditor(t)}
+                    >
+                      <Edit2 size={17} />
+                    </button>
+                    <button
+                      className="p-2 text-rose-600"
+                      title="Xóa giao dịch"
+                      aria-label="Xóa giao dịch"
+                      disabled={busy}
+                      onClick={() =>
+                        window.confirm('Chuyển giao dịch vào thùng rác trong 30 ngày?') &&
+                        act(
+                          () => api.delete('/transactions/' + t.id),
+                          'Đã chuyển giao dịch vào thùng rác trong 30 ngày.'
+                        )
+                      }
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  </>
+                )}
+              </div>
+            </article>
+          ))}
+          {!loading && !items.length && !error && (
+            <p className="py-10 text-center text-sm text-slate-500">Chưa có giao dịch phù hợp.</p>
+          )}
+        </div>
+        <nav
+          aria-label="Phân trang giao dịch"
+          className="mt-3 flex flex-wrap items-center justify-center gap-3 border-t pt-4 text-sm"
+        >
+          <button
+            className="btn-secondary"
+            aria-label="Trang trước"
+            disabled={loading || query.page <= 1}
+            onClick={() => setQuery({ ...query, page: query.page - 1 })}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <span>
+            Trang {query.page} / {pages}
+          </span>
+          <button
+            className="btn-secondary"
+            aria-label="Trang sau"
+            disabled={loading || query.page >= pages}
+            onClick={() => setQuery({ ...query, page: query.page + 1 })}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </nav>
+      </section>
+      {editor && (
+        <TransactionEditor
+          initial={editor}
+          wallets={wallets}
+          categories={categories}
+          onClose={(msg) => {
+            setEditor(null);
+            if (msg) setMessage(msg);
+          }}
+          onSave={(msg) => {
+            setEditor(null);
+            setMessage(msg);
+            refresh();
+          }}
+        />
+      )}
+      {history && <HistoryDialog row={history} onClose={() => setHistory(null)} />}
+      {favorite && (
+        <Dialog
+          title="Lưu mẫu yêu thích"
+          busy={busy}
+          onClose={() => {
+            setError('');
+            setFavorite(null);
+          }}
+        >
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = e.currentTarget.elements.name.value.trim();
+              act(
+                () => api.post('/money/templates', { name, transactionId: favorite.id }),
+                'Đã lưu mẫu yêu thích.'
+              );
+            }}
+          >
+            <label className="block text-sm">
+              Tên mẫu
+              <input
+                className="input mt-1"
+                maxLength={80}
+                name="name"
+                defaultValue={(favorite.merchant || favorite.note || '').slice(0, 80)}
+                required
+              />
+            </label>
+            <p className="text-sm text-slate-500">Khi dùng mẫu, bạn có thể sửa số tiền và ngày trước khi lưu.</p>
+            {error && (
+              <p role="alert" className="text-rose-600">
+                {error}
+              </p>
+            )}
+            <button className="btn-primary" disabled={busy}>
+              Lưu mẫu
+            </button>
+          </form>
+        </Dialog>
+      )}
+    </div>
+  );
 }

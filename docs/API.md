@@ -115,6 +115,31 @@ Danh sách giao dịch hỗ trợ lọc và phân trang. Web lưu từng dòng q
 | GET | `/reports/summary` | Báo cáo tổng hợp, tùy chọn `from`, `to` ISO datetime |
 | GET | `/reports/export?format=csv\|xlsx\|pdf` | Tải báo cáo giao dịch |
 
+## Giao dịch và sổ tài chính
+
+`GET /transactions` nhận `page`, `limit`, `sort`, `order`, `search`, `type`, `categoryId`, `walletId`, `from`, `to`, `minAmount`, `maxAmount`. Khoảng ngày dùng ISO UTC. Kết quả là mảng kèm các header `X-Total-Count`, `X-Page` và `X-Page-Size`.
+
+Khi tạo hoặc sửa giao dịch chia nhiều danh mục, gửi `categoryId: null` cùng `parts` gồm 2–20 phần tử `{ categoryId, amount }`. Tổng các phần bằng tổng giao dịch. Gửi `parts: []` khi chuyển về một danh mục. Lịch sử lưu theo lần sửa thành công có thay đổi nội dung.
+
+Nhóm `/money` yêu cầu phiên đăng nhập và email đã xác thực. Xem [quy ước ghi sổ](finance-workspace.md) trước khi tích hợp.
+
+| Method | Path | Dữ liệu hoặc tác dụng |
+|---|---|---|
+| GET, POST | `/money/templates` | Liệt kê hoặc lưu mẫu từ `{ transactionId, name }` |
+| DELETE | `/money/templates/:id` | Bỏ mẫu |
+| GET | `/money/transactions/:id/history` | Ngày tạo và các lần sửa với `before`, `after`, `createdAt` |
+| GET, POST | `/money/installments` | Liệt kê hoặc tạo từ `{ name, principal, totalInterest, months, firstDue }`. Ngày đầu theo YYYY-MM-DD |
+| DELETE | `/money/installments/:id` | Xóa kế hoạch chưa thanh toán |
+| POST, DELETE | `/money/periods/:id/pay` | Ghi trả kỳ với `{ walletId }` hoặc hoàn tác |
+| GET, POST | `/money/cards` | Liệt kê hoặc tạo thẻ từ `{ name, creditLimit, opening, statementDay, dueDay }` |
+| DELETE | `/money/cards/:id` | Xóa thẻ trống |
+| POST | `/money/cards/:id/entries` | Ghi `{ kind, amount, note, walletId }`. Loại `charge` để chi, `payment` để trả |
+| DELETE | `/money/cards/:id/entries/:entryId` | Hoàn tác bút toán thẻ gần nhất |
+| GET | `/money/rates` | Xem các tỷ giá đã lưu |
+| PUT | `/money/rates/:currency` | Lưu `{ vndPerUnit }` cho USD hoặc EUR |
+
+Khi trả nợ thẻ hoặc trả góp, bỏ qua `walletId` hoặc truyền `null` để ghi nhận thanh toán ngoài ví. Số tiền dùng VND nguyên và phải dương. Chỉ chọn ví VND thuộc tài khoản hiện tại.
+
 ## Thùng rác, ví chung và hỗ trợ
 
 Các API mới dưới đây yêu cầu phiên đã đăng nhập và email đã xác thực. Xem [hướng dẫn web](web-features.md) về phạm vi chia sẻ, giới hạn và cấu hình Google.

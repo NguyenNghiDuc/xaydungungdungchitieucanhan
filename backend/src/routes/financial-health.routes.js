@@ -1,3 +1,4 @@
+import { creditBalances } from '../services/credit.js';
 import { Router } from 'express';
 import { prisma } from '../config/prisma.js';
 
@@ -11,7 +12,8 @@ router.get('/financial-health', async (req, res, next) => {
     const now = new Date();
     const currentMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     const historyStart = new Date(now.getFullYear(), now.getMonth() - 3, 1);
-    const [wallets, income, expense, debts, goals, budgetRows] = await Promise.all([
+    const [credit, wallets, income, expense, debts, goals, budgetRows] = await Promise.all([
+      creditBalances(prisma, req.userId),
       prisma.wallet.findMany({ where: { userId: req.userId, currency: 'VND' }, select: { balance: true } }),
       prisma.transaction.aggregate({ where: { userId: req.userId, type: 'income', date: { gte: historyStart, lt: currentMonth }, wallet: { currency: 'VND' } }, _sum: { amount: true }, _count: { _all: true } }),
       prisma.transaction.aggregate({ where: { userId: req.userId, type: 'expense', date: { gte: historyStart, lt: currentMonth }, wallet: { currency: 'VND' } }, _sum: { amount: true }, _count: { _all: true } }),
@@ -27,7 +29,7 @@ router.get('/financial-health', async (req, res, next) => {
     const averageIncome = totalIncome / months;
     const averageExpense = totalExpense / months;
     const savingsRate = totalIncome > 0 ? (totalIncome - totalExpense) / totalIncome : null;
-    const payable = debts.filter((d) => d.type === 'payable').reduce((sum, d) => sum + Math.max(0, Number(d.principal) - Number(d.paidAmount)), 0);
+    const payable = credit.total + debts.filter((d) => d.type === 'payable').reduce((sum, d) => sum + Math.max(0, Number(d.principal) - Number(d.paidAmount)), 0);
     const receivable = debts.filter((d) => d.type === 'receivable').reduce((sum, d) => sum + Math.max(0, Number(d.principal) - Number(d.paidAmount)), 0);
     const goalTarget = goals.reduce((sum, g) => sum + Number(g.targetAmount), 0);
     const goalSaved = goals.reduce((sum, g) => sum + Number(g.savedAmount), 0);
