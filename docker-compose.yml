@@ -98,6 +98,7 @@ services:
       OLLAMA_CONNECT_TIMEOUT_MS: 5000
       OLLAMA_STARTUP_GRACE_MS: 1800000
       CORS_ORIGIN: http://localhost:5173
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       BACKUP_DIR: /backups
     ports:
       - "4000:4000"

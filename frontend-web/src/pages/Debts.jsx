@@ -1,12 +1,14 @@
+import { usePrivateMoney } from '../contexts/Privacy';
 import { useEffect, useState } from 'react';
 import { Plus, History, Undo2, Pencil } from 'lucide-react';
 import { api } from '../services/api';
 import '../styles/Debts.css';
 
-const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
+const formatMoney = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
 const blank = { type: 'payable', counterparty: '', principal: '', description: '', dueAt: '' };
 
 export default function Debts() {
+  const money = usePrivateMoney(formatMoney);
   const [data, setData] = useState({ items: [], totals: { payable: 0, receivable: 0 } });
   const [wallets, setWallets] = useState([]);
   const [form, setForm] = useState(blank);

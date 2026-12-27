@@ -479,7 +479,7 @@ router.delete('/transactions/:id', async (req, res, next) => {
     await prisma.$transaction(async (tx) => {
       const current = await tx.transaction.findFirst({
         where: { id: old.id, userId: req.userId },
-        include: { debtPayment: { select: { id: true } }, goalContribution: { select: { id: true } } }
+        include: { receipt: { select: { id: true } }, recurringRun: { select: { id: true } }, debtPayment: { select: { id: true } }, goalContribution: { select: { id: true } } }
       });
       if (!current) throw Object.assign(new Error('Giao dịch không tồn tại'), { status: 404 });
       if (current.debtPayment) {
@@ -508,6 +508,12 @@ router.delete('/transactions/:id', async (req, res, next) => {
           ? 'Số dư ví không đủ để hoàn tác khoản thu này. Hãy điều chỉnh số dư hoặc các giao dịch liên quan trước.'
           : 'Ví không tồn tại hoặc không thuộc tài khoản.'), { status: 409 });
       }
+      const { debtPayment, goalContribution, receipt, recurringRun, ...fields } = current;
+      await tx.deletedTransaction.create({ data: {
+        id: current.id, userId: req.userId,
+        snapshot: JSON.parse(JSON.stringify({ ...fields, receiptId: receipt?.id, runId: recurringRun?.id })),
+        expiresAt: new Date(Date.now() + 30 * 86_400_000)
+      } });
       const deleted = await tx.transaction.deleteMany({ where: { id: current.id, userId: req.userId } });
       if (!deleted.count) throw Object.assign(new Error('Giao dịch không tồn tại'), { status: 404 });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

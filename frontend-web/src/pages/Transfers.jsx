@@ -1,9 +1,11 @@
+import { usePrivateMoney } from '../contexts/Privacy';
 import { useEffect,useState } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import { api } from '../services/api';
 import '../styles/Transfers.css';
-const money=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(v||0);
+const formatMoney=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(v||0);
 export default function Transfers(){
+  const money = usePrivateMoney(formatMoney);
  const [wallets,setWallets]=useState([]),[items,setItems]=useState([]),[form,setForm]=useState({fromWalletId:'',toWalletId:'',amount:'',note:''}),[error,setError]=useState(''),[message,setMessage]=useState('');
  const load=async()=>{try{const [w,t]=await Promise.all([api.get('/wallets'),api.get('/wallets/transfers')]);setWallets(w.data);setItems(t.data.items);setForm(f=>({...f,fromWalletId:f.fromWalletId||w.data[0]?.id||'',toWalletId:f.toWalletId||w.data[1]?.id||''}))}catch(e){setError(e.response?.data?.message||'Không thể tải dữ liệu chuyển tiền')}};
  useEffect(()=>{load()},[]);

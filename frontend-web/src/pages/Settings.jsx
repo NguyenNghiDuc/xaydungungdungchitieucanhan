@@ -1,3 +1,4 @@
+import GoogleButton from '../components/GoogleButton';
 import { useEffect, useState } from 'react';
 import { api, endSession } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -157,6 +158,15 @@ export default function Settings() {
         <p className="mt-2 max-w-2xl text-sm text-emerald-50">Quản lý thông tin cá nhân, trải nghiệm ứng dụng và bảo vệ tài khoản của bạn.</p>
         <div className="mt-5 flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-white/15 px-3 py-1.5">{user?.emailVerifiedAt ? "✓ Email đã xác thực" : "! Email chưa xác thực"}</span><span className="rounded-full bg-white/15 px-3 py-1.5">{user?.twoFactorEnabled ? "2FA đang bật" : "2FA đang tắt"}</span><span className="rounded-full bg-white/15 px-3 py-1.5">{sessions.length} phiên đăng nhập</span></div>
       </header>
+      {import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() && <section className="card p-5">
+        <h2 className="font-bold">Liên kết Google</h2>
+        {user.googleLinked ? <p className="mt-2 text-sm">Đã liên kết Google. Nếu chưa có mật khẩu SafeSpend, hãy dùng “Quên mật khẩu” trên màn hình đăng nhập để đặt mật khẩu.</p> :
+          <><p className="mt-2 text-sm">Chọn tài khoản Google có địa chỉ {user.email} để đăng nhập lần sau.</p>
+          <GoogleButton onCredential={async credential => {
+            const { data } = await api.post('/auth/google/link', { credential });
+            updateUser(data);
+          }} /></>}
+      </section>}
       {(message || error) && <p role="status" className={`mt-4 rounded-xl p-3 text-sm ${error ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{error || message}</p>}
       <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h2 className="font-bold">Thông tin cá nhân</h2>

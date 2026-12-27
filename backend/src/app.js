@@ -1,3 +1,5 @@
+import ticketsRoutes from './routes/tickets.routes.js';
+import trashRoutes from './routes/trash.routes.js';
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
@@ -63,6 +65,8 @@ const adminRateLimit = rateLimit({
   message: { message: 'Quá nhiều thao tác quản trị trong thời gian ngắn. Vui lòng thử lại sau.' }
 });
 app.use('/api/admin', authRequired, adminRequired, verifiedEmailRequired, adminRateLimit, adminRoutes);
+app.use('/api/tickets', authRequired, verifiedEmailRequired, ticketsRoutes);
+app.use('/api/trash', authRequired, verifiedEmailRequired, trashRoutes);
 app.use('/api', authRequired, financeRoutes);
 app.use('/api', authRequired, workspaceRoutes);
 app.use('/api', authRequired, receiptsRoutes);

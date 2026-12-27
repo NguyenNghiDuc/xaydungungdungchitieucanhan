@@ -1,15 +1,173 @@
-import { useEffect,useState } from 'react';
-import { Plus,Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Plus, Users, Wallet } from 'lucide-react';
 import { api } from '../services/api';
+import { usePrivateMoney } from '../contexts/Privacy';
+import PaymentQR from '../components/PaymentQR';
 import '../styles/ExpenseGroups.css';
-const money=v=>new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND'}).format(v||0);
-export default function ExpenseGroups(){
- const [groups,setGroups]=useState([]),[name,setName]=useState(''),[members,setMembers]=useState(''),[selected,setSelected]=useState(''),[expense,setExpense]=useState({title:'',amount:'',paidById:'',shares:{}}),[error,setError]=useState('');
- const load=()=>api.get('/expense-groups').then(({data})=>{setGroups(data);if(!selected&&data[0])setSelected(data[0].id)}).catch(e=>setError(e.response?.data?.message||'Không thể tải nhóm'));
- useEffect(()=>{load()},[]);
- const group=groups.find(g=>g.id===selected);
- const create=async e=>{e.preventDefault();try{await api.post('/expense-groups',{name,members:members.split(',').map(x=>x.trim()).filter(Boolean)});setName('');setMembers('');await load()}catch(e){setError(e.response?.data?.message||'Không thể tạo nhóm')}};
- const add=async e=>{e.preventDefault();try{await api.post('/expense-groups/'+group.id+'/expenses',{title:expense.title,amount:Number(expense.amount),paidById:expense.paidById,shares:group.members.map(m=>({memberId:m.id,amount:Number(expense.shares[m.id]||0)}))});setExpense({title:'',amount:'',paidById:'',shares:{}});await load()}catch(e){setError(e.response?.data?.message||'Không thể thêm hóa đơn')}};
- const mark=async(share,value)=>{try{await api.patch('/expense-groups/'+group.id+'/shares/'+share.id+'/paid',{isPaid:value});await load()}catch(e){setError(e.response?.data?.message||'Không thể cập nhật thanh toán')}};
- return <div><p className="text-sm text-slate-500">Chia tiền ăn uống, du lịch và sinh hoạt chung</p><h1 className="mt-1 text-2xl font-bold">Chi tiêu nhóm</h1>{error&&<p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}<div className="mt-5 grid gap-5 lg:grid-cols-[320px_1fr]"><section className="space-y-4"><form onSubmit={create} className="card"><h2 className="font-bold">Tạo nhóm</h2><label className="label mt-3">Tên nhóm</label><input className="input" value={name} onChange={e=>setName(e.target.value)} required/><label className="label mt-3">Thành viên, cách nhau bằng dấu phẩy</label><input className="input" value={members} onChange={e=>setMembers(e.target.value)} placeholder="Duy, Đức, Minh" required/><button className="btn-primary mt-4 w-full"><Plus size={16}/>Tạo nhóm</button></form><div className="card"><h2 className="mb-3 font-bold">Nhóm của bạn</h2>{groups.map(g=><button key={g.id} onClick={()=>setSelected(g.id)} className={'mb-2 flex w-full items-center gap-2 rounded-xl p-3 text-left text-sm '+(selected===g.id?'bg-emerald-50 text-emerald-700':'hover:bg-slate-50')}><Users size={17}/>{g.name}</button>)}</div></section><section className="space-y-4">{group?<><div className="card"><h2 className="font-bold">{group.name}</h2><p className="mt-1 text-sm text-slate-500">{group.members.map(m=>m.name).join(' · ')}</p><div className="mt-4 grid gap-2 sm:grid-cols-2">{group.balances.map(b=><div key={b.member.id} className="rounded-xl bg-slate-50 p-3"><p className="text-sm">{b.member.name}</p><b className={b.balance>=0?'text-emerald-700':'text-rose-600'}>{b.balance>=0?'Được nhận ':'Cần trả '}{money(Math.abs(b.balance))}</b></div>)}</div></div><form onSubmit={add} className="card"><h2 className="font-bold">Thêm khoản chi</h2><div className="mt-3 grid gap-3 sm:grid-cols-2"><input className="input" placeholder="Nội dung hóa đơn" value={expense.title} onChange={e=>setExpense({...expense,title:e.target.value})} required/><input className="input" type="number" min="0.01" placeholder="Tổng tiền" value={expense.amount} onChange={e=>setExpense({...expense,amount:e.target.value})} required/><select className="input sm:col-span-2" value={expense.paidById} onChange={e=>setExpense({...expense,paidById:e.target.value})} required><option value="">Ai đã thanh toán?</option>{group.members.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></div><p className="mt-4 text-sm font-semibold">Phần mỗi người chịu (tổng bằng hóa đơn)</p><div className="mt-2 grid gap-2 sm:grid-cols-2">{group.members.map(m=><label key={m.id} className="text-sm">{m.name}<input className="input mt-1" type="number" min="0" step="1" value={expense.shares[m.id]||''} onChange={e=>setExpense({...expense,shares:{...expense.shares,[m.id]:e.target.value}})} required/></label>)}</div><button className="btn-primary mt-4">Lưu khoản chi</button></form><div className="card"><h2 className="font-bold">Lịch sử chia tiền</h2>{group.expenses.map(item=><div key={item.id} className="border-b py-3 last:border-0"><div className="flex justify-between gap-2"><b>{item.title}</b><b>{money(item.amount)}</b></div><p className="text-xs text-slate-500">Người trả: {item.paidBy.name}</p>{item.shares.map(s=><label key={s.id} className="mt-2 flex items-center justify-between gap-2 text-sm"><span>{s.member.name}: {money(s.amount)}</span><span className="flex items-center gap-2"><input type="checkbox" checked={s.isPaid} onChange={e=>mark(s,e.target.checked)}/>Đã trả</span></label>)}</div>)}</div></>:<div className="card py-16 text-center text-sm text-slate-400">Tạo hoặc chọn một nhóm để bắt đầu chia hóa đơn.</div>}</section></div></div>;
+
+const format = value => Number(value).toLocaleString('vi-VN') + ' ₫';
+const answer = (id, accepted) => api.patch('/expense-groups/invitations/' + id, { accepted });
+
+function SharedWallet({ group, run, busy }) {
+  const money = usePrivateMoney(format);
+  const url = '/expense-groups/' + group.id;
+  const invite = (member, email) => api.put(url + '/members/' + member.id, { email });
+  return <>
+    <section className="card space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-bold"><Wallet size={19} />{group.name} · Ví chung</h2>
+        <strong className="text-xl text-emerald-700">{money(group.balance)}</strong>
+      </div>
+      <p className="text-sm text-slate-500">Sổ thu chi của nhóm tính bằng đồng. Ghi sổ ở đây không làm thay đổi ví cá nhân hay các khoản chia hóa đơn.</p>
+      <form className="grid gap-2 sm:grid-cols-2" onSubmit={e => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const data = Object.fromEntries(new FormData(form));
+        run(async () => { await api.post(url + '/entries', data); form.reset(); });
+      }}>
+        <select className="input" name="type" aria-label="Loại ghi sổ"><option value="income">Góp quỹ</option><option value="expense">Chi từ quỹ</option></select>
+        <input className="input" name="amount" type="number" min="1" required placeholder="Số tiền vào hoặc ra" />
+        <input className="input" name="note" maxLength={255} required placeholder="Nội dung ghi sổ" />
+        <button disabled={busy} className="btn-primary">Ghi vào ví chung</button>
+      </form>
+      <div className="max-h-56 overflow-auto">{group.entries.map(entry => <div key={entry.id} className="flex flex-wrap justify-between gap-2 border-t py-2 text-sm">
+        <div className="min-w-0 break-words">{entry.note}<small className="block text-slate-500">{entry.actor} · {new Date(entry.createdAt).toLocaleString('vi-VN')}</small></div>
+        <strong className={entry.type === 'income' ? 'text-emerald-700' : 'text-rose-600'}>{entry.type === 'income' ? '+' : '−'}{money(entry.amount)}</strong>
+      </div>)}</div>
+      <details><summary className="cursor-pointer font-semibold">Thành viên và quyền truy cập</summary>
+        <p className="my-2 text-sm text-slate-500">Người nhận lời mời được xem lịch sử nhóm và ghi thu chi vào ví chung. Chỉ chủ nhóm quản lý hóa đơn và xác nhận thanh toán.</p>
+        {group.members.map(m => <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-2 text-sm">
+          <span>{m.name} · {m.accepted && m.linked ? 'Đã tham gia' : m.linked ? 'Đang chờ' : 'Chưa liên kết'}</span>
+          {group.isOwner && (m.linked ?
+            <button disabled={busy} className="text-rose-600" onClick={() => window.confirm('Thu hồi lời mời hoặc quyền truy cập của ' + m.name + '?') && run(() => invite(m, null))}>Thu hồi</button> :
+            <form className="flex min-w-0 gap-2" onSubmit={e => {
+              e.preventDefault();
+              const email = e.currentTarget.elements.email.value.trim();
+              if (window.confirm('Cho phép ' + email + ' xem lịch sử và ghi sổ khi tham gia nhóm?')) run(() => invite(m, email));
+            }}><input name="email" type="email" required className="input min-w-0" aria-label={'Mời ' + m.name} placeholder="Email SafeSpend" />
+              <button disabled={busy} className="btn-secondary">Mời</button></form>)}
+          {m.isMe && <button disabled={busy} className="text-rose-600" onClick={() => window.confirm('Rời nhóm này?') && run(() => answer(m.id, false))}>Rời nhóm</button>}
+        </div>)}
+      </details>
+    </section>
+    <section className="card">
+      <h2 className="mb-3 font-bold">Đối soát hóa đơn</h2>
+      <div className="grid gap-2 sm:grid-cols-2">{group.balances.map(b => <div key={b.member.id} className="rounded-xl border p-3">
+        <p className="text-sm">{b.member.name}</p>
+        <b className={b.balance >= 0 ? 'text-emerald-700' : 'text-rose-600'}>{b.balance >= 0 ? 'Được nhận ' : 'Cần trả '}{money(Math.abs(b.balance))}</b>
+      </div>)}</div>
+    </section>
+  </>;
+}
+
+function Split({ group, run, busy }) {
+  const [amount, setAmount] = useState('');
+  const [shares, setShares] = useState({});
+  function divide() {
+    const size = group.members.length;
+    setShares(Object.fromEntries(group.members.map((m, i) =>
+      [m.id, Math.floor(Number(amount) / size) + Number(i < Number(amount) % size)])));
+  }
+  function add(e) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = Object.fromEntries(new FormData(form));
+    data.shares = group.members.map(m => ({ memberId: m.id, amount: Number(shares[m.id] || 0) })).filter(s => s.amount > 0);
+    run(async () => {
+      await api.post('/expense-groups/' + group.id + '/expenses', data);
+      form.reset(); setAmount(''); setShares({});
+    });
+  }
+  return <form className="card space-y-3" onSubmit={add}>
+    <h2 className="font-bold">Thêm khoản chi</h2>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <input className="input" name="title" maxLength={120} required placeholder="Nội dung hóa đơn" />
+      <input className="input" name="amount" type="number" min="1" required placeholder="Tổng tiền" value={amount} onChange={e => setAmount(e.target.value)} />
+      <select className="input" name="paidById" aria-label="Người thanh toán" required>
+        <option value="">Ai đã thanh toán?</option>{group.members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+      </select>
+      <button type="button" onClick={divide} className="btn-secondary" disabled={!(Number(amount) > 0)}>Chia đều</button>
+      {group.members.map(m => <label key={m.id} className="text-sm">{m.name}
+        <input className="input mt-1" type="number" min="0" value={shares[m.id] ?? ''} required
+          onChange={e => setShares({ ...shares, [m.id]: e.target.value })} /></label>)}
+    </div>
+    <button disabled={busy} className="btn-primary">Lưu khoản chi</button>
+  </form>;
+}
+
+export default function ExpenseGroups() {
+  const [groups, setGroups] = useState([]);
+  const [invitations, setInvitations] = useState([]);
+  const [selected, select] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const group = groups.find(g => g.id === selected) || groups[0];
+  async function run(action) {
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      if (action) await action();
+      const [list, invites] = await Promise.all([api.get('/expense-groups'), api.get('/expense-groups/invitations')]);
+      setGroups(list.data); setInvitations(invites.data);
+    } catch (e) { setError(e.response?.data?.message || 'Không cập nhật được nhóm. Vui lòng tải lại.'); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => { run(); }, []);
+  function create(e) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const { name, members } = Object.fromEntries(new FormData(form));
+    run(async () => {
+      const { data } = await api.post('/expense-groups', { name, members: members.split(',').map(s => s.trim()).filter(Boolean) });
+      select(data.id); form.reset();
+    });
+  }
+  return <div className="page-expensegroups space-y-5">
+    <header className="flex items-center justify-between gap-2"><h1 className="text-2xl font-bold">Chi tiêu nhóm</h1>
+      <button className="btn-secondary" disabled={busy} onClick={() => run()}>Làm mới</button>
+    </header>
+    {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+    {invitations.map(m => <div key={m.id} className="card flex flex-wrap items-center gap-3">
+      <p>{m.group.owner.name} mời bạn vào nhóm <b>{m.group.name}</b> với tên {m.name}.</p>
+      <button className="btn-primary" disabled={busy} onClick={() => run(() => answer(m.id, true))}>Tham gia</button>
+      <button className="btn-secondary" disabled={busy} onClick={() => run(() => answer(m.id, false))}>Từ chối</button>
+    </div>)}
+    <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
+      <section className="min-w-0 space-y-4">
+        <form className="card space-y-3" onSubmit={create}>
+          <h2 className="font-bold">Tạo nhóm</h2>
+          <input className="input" name="name" maxLength={100} required placeholder="Tên nhóm" />
+          <label className="block text-sm">Thành viên, cách nhau bằng dấu phẩy
+            <input className="input mt-1" name="members" required placeholder="Duy, Đức, Minh" /></label>
+          <button className="btn-primary w-full" disabled={busy}><Plus size={16} />Tạo nhóm</button>
+        </form>
+        <div className="card"><h2 className="mb-3 font-bold">Nhóm của bạn</h2>
+          {groups.map(g => <button key={g.id} disabled={busy} onClick={() => select(g.id)}
+            className={'mb-2 flex w-full items-center gap-2 rounded-xl p-3 text-left text-sm ' + (group.id === g.id ? 'bg-emerald-50 text-emerald-700' : '')}><Users size={17} />{g.name}</button>)}
+        </div>
+      </section>
+      <section className="min-w-0 space-y-4 break-words" key={group?.id}>
+        {group ? <>
+          <SharedWallet group={group} run={run} busy={busy} />
+          {group.isOwner && <Split group={group} run={run} busy={busy} />}
+          <div className="card"><h2 className="font-bold">Lịch sử chia tiền</h2>
+            {group.expenses.map(item => <div key={item.id} className="border-b py-3 last:border-0">
+              <div className="flex justify-between gap-2"><b>{item.title}</b><b>{format(item.amount)}</b></div>
+              <p className="text-xs text-slate-500">{item.paidBy.name} đã thanh toán</p>
+              {item.shares.map(s => <div key={s.id} className="mt-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{s.member.name} · {format(s.amount)}</span>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={s.isPaid} disabled={busy || !group.isOwner || s.memberId === item.paidById}
+                      onChange={e => { const isPaid = e.target.checked; run(() => api.patch('/expense-groups/' + group.id + '/shares/' + s.id + '/paid', { isPaid })); }} />Đã trả
+                  </label>
+                </div>
+                {!s.isPaid && <PaymentQR amount={s.amount} name={item.paidBy.name} />}
+              </div>)}
+            </div>)}
+          </div>
+        </> : <div className="card py-16 text-center text-sm text-slate-500">Tạo hoặc chọn một nhóm để bắt đầu chia hóa đơn.</div>}
+      </section>
+    </div>
+  </div>;
 }

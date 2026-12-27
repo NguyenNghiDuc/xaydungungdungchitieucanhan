@@ -63,7 +63,7 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   assert.equal(roleOverview.data.permissionModel, 'role-based');
   assert.equal(roleOverview.data.customRolesSupported, false);
   assert.equal(roleOverview.data.activeAdmins, 2);
-  assert.deepEqual(roleOverview.data.roles.map((role) => role.key), ['user', 'admin']);
+  assert.deepEqual(roleOverview.data.roles.map((role) => role.key), ['user', 'admin', 'operator', 'support']);
   assert.ok(roleOverview.data.roles.every((role) => Number.isInteger(role.count) && role.count >= 0 && typeof role.description === 'string'));
   assert.equal((await request('/admin/users/' + normalUser + '/role', { token: tokenA, method: 'PATCH', body: { role: 'owner' } })).response.status, 400);
   assert.equal((await request('/admin/users/' + normalUser + '/role', { token: tokenA, method: 'PATCH', body: { role: 'admin', extra: true } })).response.status, 400);

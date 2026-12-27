@@ -2,6 +2,8 @@
 
 SafeSpend là ứng dụng quản lý tài chính cá nhân bằng tiếng Việt, gồm web React, API Node.js/Express, MySQL/Prisma, ứng dụng Flutter và tích hợp Ollama chạy local. Các API tài chính dùng dữ liệu gắn với tài khoản đã đăng nhập; không có tài khoản mẫu.
 
+Xem [hướng dẫn 8 chức năng web và cách nâng cấp](docs/web-features.md) để cấu hình Google, nhập giao dịch bằng giọng nói hoặc sao kê, quản lý ví chung, chia tiền bằng QR, khôi phục giao dịch, ẩn số dư, gửi yêu cầu hỗ trợ và phân quyền.
+
 ## Cấu trúc
 
 ```text

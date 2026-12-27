@@ -1,3 +1,4 @@
+import { usePrivateMoney } from '../contexts/Privacy';
 import { useEffect, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, WalletCards, Plus, TrendingUp, AlertTriangle, CalendarDays, Clock3, RefreshCw, Sparkles } from 'lucide-react';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis } from 'recharts';
@@ -5,8 +6,9 @@ import { api } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import '../styles/Dashboard.css';
 
-const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
+const formatMoney = (value, currency = 'VND') => new Intl.NumberFormat('vi-VN', { style: 'currency', currency }).format(value || 0);
 export default function Dashboard() {
+  const money = usePrivateMoney(formatMoney);
   const { user } = useAuth();
   const [data, setData] = useState(null);
   const [forecast, setForecast] = useState(null);
@@ -31,7 +33,7 @@ export default function Dashboard() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4"><div><div className="mb-2 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800"><Sparkles size={13}/>Không gian tài chính của bạn</div><p className="text-sm font-medium text-slate-500">Tổng quan tài chính</p><h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 md:text-3xl">Xin chào, {user?.name || 'bạn'} 👋</h1><p className="mt-1 text-sm text-slate-500">Theo dõi dòng tiền và những tiến bộ tài chính của bạn.</p></div><a href="/transactions" className="btn-primary shrink-0"><Plus size={18}/>Thêm giao dịch</a></div>
       <div className="grid gap-4 md:grid-cols-3">{cards.map(([title, value, Icon, color]) => <div className="card" key={title}><div className="flex items-center justify-between"><p className="text-sm font-medium text-slate-500">{title}</p><div className={`grid h-10 w-10 place-items-center rounded-xl ${color === 'emerald' ? 'bg-emerald-50 text-emerald-600' : color === 'blue' ? 'bg-blue-50 text-blue-600' : 'bg-rose-50 text-rose-600'}`}><Icon size={20}/></div></div><p className="mt-4 text-2xl font-extrabold tracking-tight text-slate-900">{money(value)}</p><p className="mt-1 text-xs text-slate-400">Theo dữ liệu giao dịch đã ghi nhận</p></div>)}</div>
-      {(data.walletBalancesByCurrency || []).some((item) => item.currency !== 'VND') && <section className="card"><h2 className="text-sm font-semibold text-slate-700">Số dư ví ngoại tệ</h2><p className="mt-1 text-xs text-slate-500">Được hiển thị riêng, chưa quy đổi sang VND và không cộng vào tổng số dư.</p><div className="mt-3 flex flex-wrap gap-3">{data.walletBalancesByCurrency.filter((item) => item.currency !== 'VND').map((item) => <div key={item.currency} className="rounded-xl bg-slate-50 px-4 py-3"><p className="text-xs text-slate-500">{item.currency}</p><b>{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: item.currency }).format(item.balance || 0)}</b></div>)}</div></section>}
+      {(data.walletBalancesByCurrency || []).some((item) => item.currency !== 'VND') && <section className="card"><h2 className="text-sm font-semibold text-slate-700">Số dư ví ngoại tệ</h2><p className="mt-1 text-xs text-slate-500">Được hiển thị riêng, chưa quy đổi sang VND và không cộng vào tổng số dư.</p><div className="mt-3 flex flex-wrap gap-3">{data.walletBalancesByCurrency.filter((item) => item.currency !== 'VND').map((item) => <div key={item.currency} className="rounded-xl bg-slate-50 px-4 py-3"><p className="text-xs text-slate-500">{item.currency}</p><b>{money(item.balance, item.currency)}</b></div>)}</div></section>}
       {health && <section className="card">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><p className="text-sm text-slate-500">Đánh giá dựa trên dữ liệu đã ghi nhận</p><h2 className="mt-1 text-lg font-bold">Sức khỏe tài chính cá nhân</h2></div>

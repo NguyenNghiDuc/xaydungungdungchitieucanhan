@@ -1,3 +1,4 @@
+import { verifiedEmailRequired } from '../middleware/auth.js';
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -7,14 +8,89 @@ import { serialize } from '../utils/serialize.js';
 const router = Router();
 const amount = z.coerce.number().finite().positive().max(9_999_999_999_999.99);
 
+const access = userId => ({ OR: [
+  { ownerUserId: userId }, { members: { some: { userId, accepted: true } } }
+] });
+
+router.get('/expense-groups/invitations', verifiedEmailRequired, async (req, res, next) => {
+  try {
+    const invitations = await prisma.expenseGroupMember.findMany({
+      where: { userId: req.userId, accepted: false },
+      select: { id: true, name: true, group: { select: { name: true, owner: { select: { name: true } } } } }
+    });
+    res.json(invitations);
+  } catch (error) { next(error); }
+});
+
+router.put('/expense-groups/:id/members/:memberId', verifiedEmailRequired, async (req, res, next) => {
+  try {
+    const { email } = z.object({ email: z.string().email().nullable() }).strict().parse(req.body);
+    const where = { id: req.params.memberId, groupId: req.params.id, group: { ownerUserId: req.userId } };
+    if (!await prisma.expenseGroupMember.findFirst({ where })) return res.sendStatus(404);
+    let userId = null;
+    if (email) {
+      const user = await prisma.user.findFirst({
+        where: { email: email.toLowerCase(), status: 'active', emailVerifiedAt: { not: null } }, select: { id: true }
+      });
+      if (!user || user.id === req.userId) return res.status(400).json({ message: 'Hãy nhập email đã xác thực của một người dùng khác.' });
+      userId = user.id;
+    }
+    const result = await prisma.expenseGroupMember.updateMany({
+      where: { ...where, ...(userId && { userId: null }) }, data: { userId, accepted: false }
+    });
+    if (!result.count) return res.status(409).json({ message: 'Thành viên đã thay đổi. Hãy tải lại nhóm.' });
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+router.patch('/expense-groups/invitations/:memberId', verifiedEmailRequired, async (req, res, next) => {
+  try {
+    const { accepted } = z.object({ accepted: z.boolean() }).strict().parse(req.body);
+    const updated = await prisma.expenseGroupMember.updateMany({
+      where: { id: req.params.memberId, userId: req.userId },
+      data: { accepted, ...(!accepted && { userId: null }) }
+    });
+    if (!updated.count) return res.status(404).json({ message: 'Lời mời không còn hiệu lực.' });
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+router.post('/expense-groups/:id/entries', verifiedEmailRequired, async (req, res, next) => {
+  try {
+    const data = z.object({
+      type: z.enum(['income', 'expense']), amount: amount.int(), note: z.string().trim().min(1).max(255)
+    }).strict().parse(req.body);
+    const entry = await prisma.$transaction(async tx => {
+      const groupId = req.params.id;
+      const where = { id: groupId, ...access(req.userId) };
+      const group = await tx.expenseGroup.findFirst({
+        where, select: { ownerUserId: true, members: { where: { userId: req.userId }, select: { name: true } } }
+      });
+      if (!group) throw Object.assign(new Error('Không tìm thấy ví chung.'), { status: 404 });
+      const income = data.type === 'income';
+      const result = await tx.expenseGroup.updateMany({
+        where: { id: groupId, ...(!income && { balance: { gte: data.amount } }) },
+        data: { balance: income ? { increment: data.amount } : { decrement: data.amount } }
+      });
+      if (!result.count) throw Object.assign(new Error('Ví chung không đủ tiền.'), { status: 409 });
+      const actor = group.ownerUserId === req.userId ? 'Chủ nhóm' : group.members[0].name;
+      return tx.groupEntry.create({ data: { ...data, groupId, actor } });
+    }, { isolationLevel: 'Serializable' });
+    res.status(201).json(serialize(entry));
+  } catch (error) { next(error); }
+});
+
 router.get('/expense-groups', async (req, res, next) => {
   try {
     const groups = await prisma.expenseGroup.findMany({
-      where: { ownerUserId: req.userId },
-      include: { members: true, expenses: { include: { paidBy: true, shares: { include: { member: true } } }, orderBy: { spentAt: 'desc' }, take: 100 } },
+      where: req.emailVerified ? access(req.userId) : { ownerUserId: req.userId },
+      include: { members: true, entries: { orderBy: { createdAt: 'desc' }, take: 100 }, expenses: { include: { paidBy: { select: { id: true, name: true } }, shares: { include: { member: { select: { id: true, name: true } } } } }, orderBy: { spentAt: 'desc' } } },
       orderBy: { updatedAt: 'desc' }
     });
     const result = groups.map((group) => {
+      group.members = group.members.map(({ userId, accepted, ...member }) => ({
+        ...member, linked: Boolean(userId), accepted: Boolean(userId && accepted), isMe: userId === req.userId
+      }));
       const balances = Object.fromEntries(group.members.map((member) => [member.id, 0]));
       for (const expense of group.expenses) {
         for (const share of expense.shares) {
@@ -24,7 +100,7 @@ router.get('/expense-groups', async (req, res, next) => {
           }
         }
       }
-      return { ...group, balances: group.members.map((member) => ({ member, balance: balances[member.id] || 0 })) };
+      return { ...group, isOwner: group.ownerUserId === req.userId, balances: group.members.map((member) => ({ member, balance: balances[member.id] || 0 })) };
     });
     res.json(serialize(result));
   } catch (error) { next(error); }
@@ -76,7 +152,7 @@ router.post('/expense-groups/:id/expenses', async (req, res, next) => {
         spentAt: data.spentAt, note: data.note,
         shares: { create: data.shares.map((share) => ({ memberId: share.memberId, amount: share.amount, isPaid: share.memberId === data.paidById })) }
       },
-      include: { paidBy: true, shares: { include: { member: true } } }
+      include: { paidBy: { select: { id: true, name: true } }, shares: { include: { member: { select: { id: true, name: true } } } } }
     }), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     res.status(201).json(serialize(expense));
   } catch (error) { next(error); }
@@ -95,7 +171,11 @@ router.patch('/expense-groups/:groupId/shares/:shareId/paid', async (req, res, n
 
 router.delete('/expense-groups/:id', async (req, res, next) => {
   try {
-    const result = await prisma.expenseGroup.deleteMany({ where: { id: req.params.id, ownerUserId: req.userId } });
+    const where = { id: req.params.id, ownerUserId: req.userId };
+    const [, result] = await prisma.$transaction([
+      prisma.groupExpense.deleteMany({ where: { group: where } }),
+      prisma.expenseGroup.deleteMany({ where })
+    ]);
     if (!result.count) return res.status(404).json({ message: 'Nhóm chi tiêu không tồn tại' });
     res.status(204).end();
   } catch (error) { next(error); }

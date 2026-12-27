@@ -259,7 +259,7 @@ router.get('/users', async (req, res, next) => {
     const query = z.object({
       search: z.string().trim().max(100).optional(),
       status: z.enum(['active', 'locked']).optional(),
-      role: z.enum(['user', 'admin']).optional(),
+      role: z.enum(['user', 'admin', 'operator', 'support']).optional(),
       page: z.coerce.number().int().min(1).default(1),
       limit: z.coerce.number().int().min(1).max(100).default(20)
     }).parse(req.query);
@@ -320,16 +320,16 @@ router.patch('/users/:id/status', async (req, res, next) => {
 
 router.patch('/users/:id/role', async (req, res, next) => {
   try {
-    const { role } = z.object({ role: z.enum(['user', 'admin']) }).strict().parse(req.body);
+    const { role } = z.object({ role: z.enum(['user', 'admin', 'operator', 'support']) }).strict().parse(req.body);
     const result = await prisma.$transaction(async (tx) => {
       const activeAdmins = await tx.$queryRaw`SELECT id FROM User WHERE role = 'admin' AND status = 'active' ORDER BY id FOR UPDATE`;
       const target = await tx.user.findUnique({ where: { id: req.params.id }, select: { id: true, role: true, status: true } });
       if (!target) return { error: 'not-found' };
       if (target.role === role) return { id: target.id, role };
-      if (target.id === req.userId && role === 'user') return { error: 'self-demotion' };
+      if (target.id === req.userId && role !== 'admin') return { error: 'self-demotion' };
       if (target.role === 'admin' && target.status === 'active' && activeAdmins.length <= 1) return { error: 'last-admin' };
       await tx.user.update({ where: { id: target.id }, data: { role } });
-      await tx.auditLog.create({ data: { actorUserId: req.userId, action: role === 'admin' ? 'user.role.promote' : 'user.role.demote', targetType: 'User', targetId: target.id, metadata: { previousRole: target.role, role } } });
+      await tx.auditLog.create({ data: { actorUserId: req.userId, action: role === 'admin' ? 'user.role.promote' : role === 'user' ? 'user.role.demote' : 'user.role.change', targetType: 'User', targetId: target.id, metadata: { previousRole: target.role, role } } });
       return { id: target.id, role };
     }, { isolationLevel: 'Serializable' });
     if (result.error === 'not-found') return res.status(404).json({ message: 'Người dùng không tồn tại' });
@@ -679,11 +679,18 @@ router.get('/notifications', async (req, res, next) => {
 
 router.get('/roles', async (_req, res, next) => {
   try {
-    const [users, admins, activeAdmins] = await Promise.all([
-      prisma.user.count({ where: { role: 'user' } }), prisma.user.count({ where: { role: 'admin' } }),
-      prisma.user.count({ where: { role: 'admin', status: 'active' } })
-    ]);
-    res.json({ roles: [{ key: 'user', label: 'Người dùng', description: 'Quản lý dữ liệu tài chính cá nhân của chính tài khoản.', count: users }, { key: 'admin', label: 'Quản trị viên', description: 'Quản lý tài khoản, dữ liệu tổng hợp và cấu hình hệ thống.', count: admins }], activeAdmins, permissionModel: 'role-based', customRolesSupported: false });
+    const roles = [
+      { key: 'user', label: 'Người dùng', description: 'Quản lý tài chính cá nhân và gửi yêu cầu hỗ trợ.' },
+      { key: 'admin', label: 'Super Admin', description: 'Quản lý tài khoản, phân quyền và cấu hình hệ thống.' },
+      { key: 'operator', label: 'Admin vận hành', description: 'Xem báo cáo tổng hợp và xử lý yêu cầu hỗ trợ.' },
+      { key: 'support', label: 'Hỗ trợ', description: 'Trả lời, đóng và mở lại yêu cầu của người dùng.' }
+    ];
+    const counts = await prisma.user.groupBy({ by: ['role'], _count: { _all: true } });
+    const activeAdmins = await prisma.user.count({ where: { role: 'admin', status: 'active' } });
+    res.json({
+      roles: roles.map(role => ({ ...role, count: counts.find(c => c.role === role.key)?._count._all || 0 })),
+      activeAdmins, permissionModel: 'role-based', customRolesSupported: false
+    });
   } catch (error) { next(error); }
 });
 

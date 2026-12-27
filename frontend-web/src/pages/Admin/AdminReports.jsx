@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../services/api';
 import '../../styles/Admin/AdminReports.css';
 
-export default function AdminReports() {
+export default function AdminReports({ summaryOnly = false }) {
   const [data, setData] = useState(null);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -107,9 +107,9 @@ export default function AdminReports() {
           <button type="button" onClick={() => load()} disabled={loading || exporting}>
             {loading ? 'Đang tải...' : 'Áp dụng'}
           </button>
-          <button type="button" onClick={exportCsv} disabled={!data || loading || exporting}>
+          {!summaryOnly && <button type="button" onClick={exportCsv} disabled={!data || loading || exporting}>
             {exporting ? 'Đang xuất...' : 'Xuất CSV giao dịch'}
-          </button>
+          </button>}
         </div>
       </div>
       {error && <p className="admin-error" role="alert">{error}</p>}

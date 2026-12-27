@@ -16,6 +16,9 @@ Base URL cục bộ là `http://localhost:4000/api`. Các API cần đăng nhậ
 |---|---|---|
 | GET | `/health` | Kiểm tra API và MySQL |
 | POST | `/auth/register` | Tạo tài khoản, ví chính và danh mục mặc định |
+| POST | `/auth/google/nonce` | Web lấy nonce và cookie HttpOnly có hạn 10 phút để khởi tạo Google Identity Services |
+| POST | `/auth/google` | Gửi `{ credential }` và cookie nonce. Máy chủ xác minh Google ID token, audience, nonce, email và định danh sub. Trả phiên hoặc yêu cầu 2FA |
+| POST | `/auth/google/link` | Phiên đã đăng nhập, email đã xác thực trùng với email Google. Gửi `{ credential }` để liên kết chủ động |
 | POST | `/auth/login` | Đăng nhập email/mật khẩu |
 | POST | `/auth/login/2fa/verify` | Gửi `{ challengeToken, code }` để hoàn tất đăng nhập |
 | POST | `/auth/login/2fa/resend` | Gửi `{ challengeToken }` để nhận mã và challenge mới |
@@ -64,7 +67,7 @@ Các endpoint có thao tác tạo/sửa/xóa dùng JSON và kiểm tra input b�
 | GET, POST | `/budgets` | Danh sách/tạo ngân sách |
 | PUT, DELETE | `/budgets/:id` | Sửa/xóa ngân sách |
 
-Danh sách giao dịch hỗ trợ filter/pagination qua query parameters. Trước khi tạo giao dịch, client gọi `/transactions/risk-check`; nếu API trả `requiredConfirmation: true`, giao diện phải hiển thị các tín hiệu để người dùng tự xác nhận. API `POST /transactions` cũng kiểm tra lại ở server và trả HTTP 409 với code `TRANSACTION_RISK_CONFIRMATION_REQUIRED` nếu chưa có `riskAcknowledged: true`, nên không thể bỏ qua cảnh báo chỉ bằng cách bỏ qua giao diện. Các heuristic hiện gồm giao dịch trùng số tiền/thông tin trong khoảng 5 phút, khoản chi lớn hoặc cao gấp 4 lần trung vị lịch sử cùng danh mục, và từ 5 giao dịch trong một ví trong 10 phút. Đây là cảnh báo hỗ trợ kiểm tra, không phải kết luận gian lận và không tự động khóa ví hay xóa giao dịch. Các thay đổi số dư trong giao dịch, chuyển tiền và đóng góp mục tiêu được bảo vệ bằng database transaction; xung đột đồng thời trả HTTP 409 để client thử lại.
+Danh sách giao dịch hỗ trợ lọc và phân trang. Web lưu từng dòng qua `POST /transactions`. Khi nhận HTTP 409 với mã `TRANSACTION_RISK_CONFIRMATION_REQUIRED`, giao diện hiển thị tín hiệu và chỉ gửi lại với `riskAcknowledged: true` sau khi người dùng xác nhận. Client khác có thể dùng `/transactions/risk-check` để xem trước. Các heuristic hiện gồm giao dịch trùng số tiền/thông tin trong khoảng 5 phút, khoản chi lớn hoặc cao gấp 4 lần trung vị lịch sử cùng danh mục, và từ 5 giao dịch trong một ví trong 10 phút. Đây là cảnh báo hỗ trợ kiểm tra, không phải kết luận gian lận và không tự động khóa ví hay xóa giao dịch. Các thay đổi số dư trong giao dịch, chuyển tiền và đóng góp mục tiêu được bảo vệ bằng database transaction; xung đột đồng thời trả HTTP 409 để client thử lại.
 
 ## Goals, debts, recurring, notifications, settings
 
@@ -112,12 +115,32 @@ Danh sách giao dịch hỗ trợ filter/pagination qua query parameters. Trư�
 | GET | `/reports/summary` | Báo cáo tổng hợp, tùy chọn `from`, `to` ISO datetime |
 | GET | `/reports/export?format=csv\|xlsx\|pdf` | Tải báo cáo giao dịch |
 
-## Admin
+## Thùng rác, ví chung và hỗ trợ
 
-Tất cả `/admin/*` cần access token của user có role `admin`.
+Các API mới dưới đây yêu cầu phiên đã đăng nhập và email đã xác thực. Xem [hướng dẫn web](web-features.md) về phạm vi chia sẻ, giới hạn và cấu hình Google.
 
 | Method | Path | Mô tả |
 |---|---|---|
+| GET | `/trash` | Giao dịch đã xóa trong 30 ngày của tài khoản |
+| POST | `/trash/:id/restore` | Khôi phục giao dịch và cập nhật ví gốc trong cùng giao dịch cơ sở dữ liệu |
+| DELETE | `/trash/:id` | Xóa vĩnh viễn bản lưu |
+| PUT | `/expense-groups/:id/members/:memberId` | Chủ nhóm mời bằng `{ email }`, gửi `{ email: null }` để thu hồi |
+| GET | `/expense-groups/invitations` | Lời mời của tài khoản hiện tại |
+| PATCH | `/expense-groups/invitations/:memberId` | Gửi `{ accepted: true }` để tham gia, `false` để từ chối hoặc rời nhóm |
+| POST | `/expense-groups/:id/entries` | Chủ nhóm hoặc thành viên đã tham gia gửi `{ type, amount, note }`, số nguyên dương VND, loại income hoặc expense |
+| GET | `/tickets?inbox=mine&page=1` | 20 yêu cầu mỗi trang. Hộp thư `team` dành cho support, operator và admin |
+| POST | `/tickets` | Tạo yêu cầu với `{ subject, text }` |
+| GET | `/tickets/:id` | Chủ yêu cầu và nhân viên đọc hội thoại |
+| PATCH | `/tickets/:id` | Gửi `{ text }` để trả lời hoặc `{ closed }` để đóng, mở lại |
+
+## Admin
+
+Các API quản trị yêu cầu xác thực email và quyền Super Admin (`admin`). Riêng `GET /admin/reports` cũng cho phép Admin vận hành (`operator`) đọc số liệu tổng hợp. Quyền xuất CSV chi tiết vẫn dành cho Super Admin.
+
+| Method | Path | Mô tả |
+|---|---|---|
+| GET | `/admin/roles` | Số lượng tài khoản theo từng vai trò |
+| PATCH | `/admin/users/:id/role` | Gửi `{ role }` với user, support, operator hoặc admin |
 | GET | `/admin/dashboard` | Số liệu toàn hệ thống |
 | GET | `/admin/users` | Tìm kiếm/phân trang user |
 | PATCH | `/admin/users/:id/status` | Khóa/mở khóa user |
