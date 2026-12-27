@@ -1,3 +1,4 @@
+import operationsRoutes from './operations.routes.js';
 import { Router } from 'express';
 import { spawn } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -12,6 +13,7 @@ import { getRuntimeMetrics } from '../services/runtime-metrics.service.js';
 import { ollamaModelStatus } from '../services/ollama.service.js';
 
 const router = Router();
+router.use(operationsRoutes);
 
 const backupDirectory = path.resolve(process.env.BACKUP_DIR || './backups');
 const backupNamePattern = /^safespend-\d{8}T\d{6}Z-[a-f0-9]{8}\.sql$/;
@@ -307,6 +309,7 @@ router.patch('/users/:id/status', async (req, res, next) => {
       if (target.status === status) return { id: target.id, status };
       if (status === 'locked' && target.role === 'admin' && activeAdmins.length <= 1) return { error: 'last-admin' };
       await tx.user.update({ where: { id: target.id }, data: { status } });
+      if (status === 'locked') await tx.ticket.updateMany({ where: { assigneeId: target.id }, data: { assigneeId: null } });
       if (status === 'locked') await tx.authSession.updateMany({ where: { userId: target.id, revokedAt: null }, data: { revokedAt: new Date() } });
       await tx.auditLog.create({ data: { actorUserId: req.userId, action: status === 'locked' ? 'user.lock' : 'user.unlock', targetType: 'User', targetId: target.id, metadata: { previousStatus: target.status, status } } });
       return { id: target.id, status };
@@ -329,6 +332,9 @@ router.patch('/users/:id/role', async (req, res, next) => {
       if (target.id === req.userId && role !== 'admin') return { error: 'self-demotion' };
       if (target.role === 'admin' && target.status === 'active' && activeAdmins.length <= 1) return { error: 'last-admin' };
       await tx.user.update({ where: { id: target.id }, data: { role } });
+      if (!['operator', 'support'].includes(role)) {
+        await tx.ticket.updateMany({ where: { assigneeId: target.id }, data: { assigneeId: null } });
+      }
       await tx.auditLog.create({ data: { actorUserId: req.userId, action: role === 'admin' ? 'user.role.promote' : role === 'user' ? 'user.role.demote' : 'user.role.change', targetType: 'User', targetId: target.id, metadata: { previousRole: target.role, role } } });
       return { id: target.id, role };
     }, { isolationLevel: 'Serializable' });
@@ -444,20 +450,6 @@ router.put('/settings', async (req, res, next) => {
     res.json({ aiModel: setting.value });
   } catch (error) { next(error); }
 });
-
-router.post('/notifications', async (req, res, next) => {
-  try {
-    const { title, body } = z.object({ title: z.string().trim().min(1).max(180), body: z.string().trim().min(1).max(1000) }).strict().parse(req.body);
-    const users = await prisma.user.findMany({ where: { status: 'active' }, select: { id: true } });
-    await prisma.$transaction(async (tx) => {
-      if (users.length) await tx.notification.createMany({ data: users.map((user) => ({ userId: user.id, kind: 'system', title, body })) });
-      await tx.auditLog.create({ data: { actorUserId: req.userId, action: 'notification.broadcast', targetType: 'Notification', metadata: { recipients: users.length } } });
-    });
-    res.status(201).json({ recipients: users.length });
-  } catch (error) { next(error); }
-});
-
-
 
 // Read-only cross-account administration endpoints. Financial records are never
 // mutated from the admin console; account owners remain responsible for them.
@@ -642,6 +634,7 @@ router.get('/notifications', async (req, res, next) => {
     const [grouped, totalRows] = await Promise.all([
       prisma.$queryRaw`SELECT
           MIN(id) AS id,
+          audience,
           title,
           body,
           createdAt,
@@ -651,7 +644,7 @@ router.get('/notifications', async (req, res, next) => {
         FROM \`Notification\`
         WHERE kind = 'system'
           AND (${!hasSearch} OR title LIKE CONCAT('%', ${q.search || ''}, '%') OR body LIKE CONCAT('%', ${q.search || ''}, '%'))
-        GROUP BY title, body, createdAt
+        GROUP BY broadcastId, audience, title, body, createdAt
         ORDER BY createdAt DESC
         LIMIT ${q.limit} OFFSET ${offset}`,
       prisma.$queryRaw`SELECT COUNT(*) AS total
@@ -660,12 +653,13 @@ router.get('/notifications', async (req, res, next) => {
           FROM \`Notification\`
           WHERE kind = 'system'
             AND (${!hasSearch} OR title LIKE CONCAT('%', ${q.search || ''}, '%') OR body LIKE CONCAT('%', ${q.search || ''}, '%'))
-          GROUP BY title, body, createdAt
+          GROUP BY broadcastId, audience, title, body, createdAt
         ) AS notification_groups`
     ]);
     const total = Number(totalRows[0]?.total ?? 0);
     const items = grouped.map((g) => ({
       id: g.id,
+      audience: g.audience,
       title: g.title,
       body: g.body,
       createdAt: g.createdAt,

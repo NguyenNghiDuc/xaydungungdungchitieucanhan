@@ -1,3 +1,4 @@
+import { publicSite, siteAccess } from './services/site.js';
 import advancedRoutes from './routes/advanced.routes.js';
 import moneyRoutes from './routes/money.routes.js';
 import ticketsRoutes from './routes/tickets.routes.js';
@@ -67,22 +68,24 @@ const adminRateLimit = rateLimit({
   legacyHeaders: false,
   message: { message: 'Quá nhiều thao tác quản trị trong thời gian ngắn. Vui lòng thử lại sau.' }
 });
-app.use('/api/admin', authRequired, adminRequired, verifiedEmailRequired, adminRateLimit, adminRoutes);
-app.use('/api/advanced', authRequired, verifiedEmailRequired, advancedRoutes);
-app.use('/api/money', authRequired, verifiedEmailRequired, moneyRoutes);
-app.use('/api/tickets', authRequired, verifiedEmailRequired, ticketsRoutes);
-app.use('/api/trash', authRequired, verifiedEmailRequired, trashRoutes);
-app.use('/api', authRequired, financeRoutes);
-app.use('/api', authRequired, workspaceRoutes);
-app.use('/api', authRequired, receiptsRoutes);
-app.use('/api', authRequired, assetsRoutes);
-app.use('/api', authRequired, groupsRoutes);
-app.use('/api', authRequired, calendarRoutes);
-app.use('/api/push', authRequired, pushRoutes);
-app.use('/api/reports', authRequired, reportsRoutes);
-app.use('/api', authRequired, forecastRoutes);
-app.use('/api', authRequired, financialHealthRoutes);
-app.use('/api/ai', authRequired, rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false, message: { message: 'Bạn đang gửi quá nhiều yêu cầu AI. Vui lòng đợi một chút rồi thử lại.' }, skip: () => process.env.NODE_ENV === 'test' }), aiRoutes);
+app.get('/api/site', publicSite);
+app.use('/api', authRequired, siteAccess);
+app.use('/api/admin', adminRequired, verifiedEmailRequired, adminRateLimit, adminRoutes);
+app.use('/api/advanced', verifiedEmailRequired, advancedRoutes);
+app.use('/api/money', verifiedEmailRequired, moneyRoutes);
+app.use('/api/tickets', verifiedEmailRequired, ticketsRoutes);
+app.use('/api/trash', verifiedEmailRequired, trashRoutes);
+app.use('/api', financeRoutes);
+app.use('/api', workspaceRoutes);
+app.use('/api', receiptsRoutes);
+app.use('/api', assetsRoutes);
+app.use('/api', groupsRoutes);
+app.use('/api', calendarRoutes);
+app.use('/api/push', pushRoutes);
+app.use('/api/reports', reportsRoutes);
+app.use('/api', forecastRoutes);
+app.use('/api', financialHealthRoutes);
+app.use('/api/ai', rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false, message: { message: 'Bạn đang gửi quá nhiều yêu cầu AI. Vui lòng đợi một chút rồi thử lại.' }, skip: () => process.env.NODE_ENV === 'test' }), aiRoutes);
 
 app.use((_req, res) => res.status(404).json({ message: 'Không tìm thấy API' }));
 

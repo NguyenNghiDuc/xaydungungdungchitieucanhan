@@ -1,7 +1,8 @@
+import { Maintenance, Unavailable, useSite } from '../contexts/Site';
 import { OfflineStatus } from '../pages/Offline';
 import { PrivacyProvider, PrivacyToggle } from '../contexts/Privacy';
 import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   House, Trophy, ListFilter, CloudOff, CalendarCheck, LayoutDashboard, WalletCards, ArrowLeftRight, PiggyBank, Bot, LogOut,
   User, Tags, Goal, HandCoins, Bell, FileChartColumn, Settings as SettingsIcon,
@@ -87,11 +88,25 @@ function SidebarLink({ to, Icon, label, collapsed, onNavigate }) {
 export default function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const { site, enabled, error, refresh } = useSite();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const doLogout = async () => { await logout(); navigate('/login'); };
   const closeMobile = () => setMobileOpen(false);
 
+  if (!site && error) return <main className="mx-auto mt-16 max-w-lg space-y-4 p-5">
+    <p role="alert">Chưa tải được trạng thái website.</p>
+    <button className="btn-primary" onClick={refresh}>Thử lại</button>
+  </main>;
+  if (!site) return <div role="status" className="grid min-h-screen place-items-center">Đang tải…</div>;
+  if (site.maintenance && user.role !== 'admin') return <Maintenance logout={doLogout}/>;
+  if (/^\/admin(?:\/|$)/i.test(pathname) && user.role === 'admin') {
+    return <PrivacyProvider key={user.id} userId={user.id}>
+      {enabled('/offline') && <OfflineStatus userId={user.id} />}
+      <Outlet />
+    </PrivacyProvider>;
+  }
   return (
     <PrivacyProvider key={user.id} userId={user.id}>
     <div className="min-h-screen bg-[#f6f8f7] lg:flex">
@@ -115,7 +130,7 @@ export default function AppLayout() {
             <section key={group.title}>
               {!collapsed && <h2 className="mb-2.5 px-3 text-[9px] font-extrabold uppercase tracking-[0.19em] text-emerald-200/55">{group.title}</h2>}
               <div className="space-y-1">
-                {group.items.map(([to, Icon, label]) => <SidebarLink key={to} to={to} Icon={Icon} label={label} collapsed={collapsed} onNavigate={closeMobile} />)}
+                {group.items.filter(([to]) => enabled(to)).map(([to, Icon, label]) => <SidebarLink key={to} to={to} Icon={Icon} label={label} collapsed={collapsed} onNavigate={closeMobile} />)}
               </div>
             </section>
           ))}
@@ -144,9 +159,13 @@ export default function AppLayout() {
           <button onClick={() => navigate('/dashboard')} className="font-extrabold tracking-tight text-emerald-900">SafeSpend</button>
           <PrivacyToggle compact />
         </header>
-        <main className="min-w-0 p-4 md:p-7 xl:p-9"><div className="mx-auto w-full max-w-[1600px]"><OfflineStatus userId={user.id} /><Outlet /></div></main>
+        <main className="min-w-0 p-4 md:p-7 xl:p-9"><div className="mx-auto w-full max-w-[1600px]">
+          {site.maintenance && <Link to="/admin/controls" className="mb-4 block rounded-xl bg-amber-100 p-3 text-sm font-semibold text-amber-900">Đang bảo trì · Quản lý chế độ bảo trì</Link>}
+          {enabled('/offline') && <OfflineStatus userId={user.id} />}
+          {enabled(pathname) ? <Outlet /> : <Unavailable />}
+        </div></main>
       </div>
-      <FloatingAIChat />
+      {enabled('/ai') && !pathname.startsWith('/admin') && <FloatingAIChat />}
     </div>
     </PrivacyProvider>
   );

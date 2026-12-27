@@ -1,0 +1,70 @@
+.admin-ops form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.admin-ops .ops-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: white;
+  background: #047857;
+  border-color: #047857;
+}
+.ops-option {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ops-option input[role='switch'] {
+  appearance: none;
+  width: 40px;
+  height: 24px;
+  background: #8c9ca8;
+  border-radius: 20px;
+  padding: 3px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.ops-option input[role='switch']::before {
+  content: '';
+  display: block;
+  width: 18px;
+  height: 18px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px #0002;
+}
+.ops-option input[role='switch']:checked {
+  background: #047857;
+}
+.ops-option input[role='switch']:checked::before {
+  transform: translateX(16px);
+}
+.ops-option input[role='switch']:focus-visible {
+  outline: 2px solid #059669;
+  outline-offset: 3px;
+}
+.admin-team .card {
+  min-width: 0;
+}
+.admin-team select {
+  max-width: 100%;
+}
+.admin-ops input[type='datetime-local'] {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 700px) {
+  .admin-ops .admin-panel {
+    padding: 12px;
+  }
+  .admin-ops .ops-option {
+    font-size: 12px;
+  }
+  .admin-team .card {
+    padding: 14px;
+  }
+}

@@ -1,3 +1,4 @@
+import { useSite } from '../contexts/Site';
 import { usePrivateMoney } from '../contexts/Privacy';
 import { useEffect, useState } from 'react';
 import { Edit2, Plus, Trash2, WalletCards, ArrowLeftRight, History, Undo2 } from 'lucide-react';
@@ -8,6 +9,8 @@ const formatMoney = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency
 const emptyForm = { name: '', type: 'cash', balance: 0 };
 
 export default function Wallets() {
+  const { enabled } = useSite();
+  const transfersEnabled = enabled('/transfers');
   const money = usePrivateMoney(formatMoney);
   const [items, setItems] = useState([]);
   const [form, setForm] = useState(emptyForm);
@@ -20,14 +23,14 @@ export default function Wallets() {
 
   const load = async () => {
     try {
-      const [{ data }, transferResponse] = await Promise.all([api.get('/wallets'), api.get('/wallets/transfers?limit=30')]);
+      const [{ data }, transferResponse] = await Promise.all([api.get('/wallets'), transfersEnabled ? api.get('/wallets/transfers?limit=30') : { data: { items: [] } }]);
       setItems(data);
       setTransfers(transferResponse.data.items || []);
     } catch (error) {
       setMessage(error.response?.data?.message || 'Không thể tải danh sách ví');
     }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); if (!transfersEnabled) setTransferOpen(false); }, [transfersEnabled]);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -98,7 +101,7 @@ export default function Wallets() {
     <div>
       <div className="flex justify-between">
         <div><p className="text-sm text-slate-500">Tài khoản của bạn</p><h1 className="mt-1 text-2xl font-bold">Ví tiền</h1></div>
-        <div className="flex gap-2"><button onClick={() => setTransferOpen(true)} className="btn-secondary"><ArrowLeftRight size={17}/>Chuyển tiền</button><button onClick={() => { setEditingId(null); setForm(emptyForm); setOpen(true); }} className="btn-primary"><Plus size={18}/>Thêm ví</button></div>
+        <div className="flex gap-2">{transfersEnabled && <button onClick={() => setTransferOpen(true)} className="btn-secondary"><ArrowLeftRight size={17}/>Chuyển tiền</button>}<button onClick={() => { setEditingId(null); setForm(emptyForm); setOpen(true); }} className="btn-primary"><Plus size={18}/>Thêm ví</button></div>
       </div>
       {message && <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{message}</p>}
       <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -118,14 +121,14 @@ export default function Wallets() {
         ))}
         {!items.length && <div className="card col-span-full py-12 text-center text-sm text-slate-400">Chưa có ví tiền</div>}
       </div>
-      <section className="card mt-6">
+      {transfersEnabled && <section className="card mt-6">
         <div className="flex items-center gap-2"><History size={18}/><h2 className="font-semibold">Lịch sử chuyển tiền</h2></div>
         {transfers.length ? <div className="mt-3 divide-y">{transfers.map((transfer) => <div key={transfer.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="min-w-0"><p className="font-medium">{transfer.fromWallet?.name || 'Ví nguồn'} <span className="text-slate-400">→</span> {transfer.toWallet?.name || 'Ví nhận'}</p><p className="mt-1 text-xs text-slate-500">{new Date(transfer.transferredAt).toLocaleString('vi-VN')}{transfer.note ? ` · ${transfer.note}` : ''}</p></div>
           <div className="flex items-center gap-3"><b>{money(transfer.amount)}</b><button type="button" className="btn-secondary" onClick={() => reverseTransfer(transfer)}><Undo2 size={14}/>Hoàn tác</button></div>
         </div>)}</div> : <p className="mt-3 text-sm text-slate-400">Chưa có giao dịch chuyển tiền.</p>}
-      </section>
-      {transferOpen && <div className="fixed inset-0 z-30 grid place-items-center bg-slate-950/50 p-4">
+      </section>}
+      {transfersEnabled && transferOpen && <div className="fixed inset-0 z-30 grid place-items-center bg-slate-950/50 p-4">
         <form onSubmit={submitTransfer} className="w-full max-w-md rounded-2xl bg-white p-6">
           <h2 className="text-lg font-bold">Chuyển tiền giữa các ví</h2>
           <label className="label mt-4">Ví chuyển</label>

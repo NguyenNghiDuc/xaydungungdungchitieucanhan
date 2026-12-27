@@ -5,20 +5,28 @@ import { prisma } from '../config/prisma.js';
 const router = Router();
 const text = z.string().trim().min(1).max(3000);
 const staff = req => ['support', 'operator', 'admin'].includes(req.userRole);
-const scope = req => staff(req) ? {} : { userId: req.userId };
+const shared = req => req.userRole === 'admin' ? {} : { OR: [{ assigneeId: null }, { assigneeId: req.userId }] };
+const scope = req => req.userRole === 'admin' ? {} : staff(req)
+  ? { OR: [{ userId: req.userId }, shared(req)] } : { userId: req.userId };
+const assignee = { select: { name: true } };
 const missing = res => res.status(404).json({ message: 'Không tìm thấy yêu cầu.' });
 
 router.get('/', async (req, res, next) => {
   try {
     const { inbox, page } = z.object({
-      inbox: z.enum(['team', 'mine']).default('mine'),
+      inbox: z.enum(['team', 'mine', 'assigned', 'unassigned']).default('mine'),
       page: z.coerce.number().int().min(1).max(100000).default(1)
     }).parse(req.query);
-    if (inbox === 'team' && !staff(req)) return res.status(403).json({ message: 'Bạn không có quyền hỗ trợ.' });
+    if (inbox !== 'mine' && !staff(req)) return res.status(403).json({ message: 'Bạn không có quyền hỗ trợ.' });
     const items = await prisma.ticket.findMany({
-      where: inbox === 'team' ? {} : { userId: req.userId },
+      where: {
+        team: shared(req),
+        mine: { userId: req.userId },
+        assigned: { assigneeId: req.userId, status: { not: 'closed' } },
+        unassigned: { assigneeId: null, status: { not: 'closed' } }
+      }[inbox],
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * 20, take: 21,
-      select: { id: true, subject: true, status: true, updatedAt: true, user: { select: { name: true } } }
+      select: { id: true, subject: true, status: true, updatedAt: true, ...(staff(req) && { assignee }), user: { select: { name: true } } }
     });
     res.json({ items: items.slice(0, 20), more: items.length > 20 });
   } catch (error) { next(error); }
@@ -39,7 +47,8 @@ router.get('/:id', async (req, res, next) => {
   try {
     const ticket = await prisma.ticket.findFirst({
       where: { id: req.params.id, ...scope(req) },
-      include: { messages: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } }
+      select: { id: true, subject: true, status: true, createdAt: true, updatedAt: true, userId: true,
+        ...(staff(req) && { assignee, assigneeId: true }), messages: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } }
     });
     if (!ticket) return missing(res);
     res.json(ticket);

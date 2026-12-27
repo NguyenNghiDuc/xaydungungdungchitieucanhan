@@ -342,7 +342,7 @@ router.post('/transactions', async (req, res, next) => {
         return res.json({ id: previous.transactionId, replayed: true });
       }
     }
-    await applyRule(req.userId, data);
+    if (!req.disabledModules.has('rules')) await applyRule(req.userId, data);
     if (!(await findOwnedWallet(req.userId, data.walletId))) {
       return res.status(404).json({ message: 'Ví không tồn tại' });
     }

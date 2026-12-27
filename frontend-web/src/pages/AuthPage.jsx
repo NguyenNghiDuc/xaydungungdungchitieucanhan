@@ -1,3 +1,4 @@
+import { useSite } from '../contexts/Site';
 import GoogleButton from '../components/GoogleButton';
 import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
@@ -8,6 +9,7 @@ import { OtpInput, ResendButton } from '../components/OtpInput';
 import '../styles/AuthPage.css';
 
 export default function AuthPage() {
+  const { site } = useSite();
   const [mode, setMode] = useState('login');
   const [challengeToken, setChallengeToken] = useState('');
   const [form, setForm] = useState({ name: '', email: '', password: '', code: '' });
@@ -172,6 +174,7 @@ export default function AuthPage() {
                   onChange={event => setConfirmation(event.target.value)} placeholder="Nhập lại mật khẩu" />
               </label>
             )}
+            {site?.maintenance && <p role="status" className="break-words rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{site.message}</p>}
             {notice && <p role="status" className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800">{notice}</p>}
             {error && <p role="alert" className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-700">{error}</p>}
             <button disabled={busy} className="group flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-3.5 text-sm font-bold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-800 hover:shadow-xl disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60">{busy ? 'Đang xử lý…' : ({ login: 'Đăng nhập', register: 'Tạo tài khoản', forgot: 'Gửi mã khôi phục', reset: 'Lưu mật khẩu mới', twoFactor: 'Xác minh và tiếp tục' }[mode])}<ArrowRight size={17} className="transition-transform group-hover:translate-x-1"/></button>

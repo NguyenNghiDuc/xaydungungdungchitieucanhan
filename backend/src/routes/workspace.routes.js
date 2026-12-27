@@ -221,7 +221,7 @@ router.post('/recurring', async (req, res, next) => {
     if (data.isSubscription) {
       if (!req.emailVerified) fail(403, 'Hãy xác minh email.');
       await validateSubscription(req.userId, { ...data, isActive: true, nextRunAt: data.startAt });
-      await applyRule(req.userId, data);
+      if (!req.disabledModules.has('rules')) await applyRule(req.userId, data);
     }
     const item = await prisma.recurringTransaction.create({
       data: { ...data, userId: req.userId, nextRunAt: data.startAt },
@@ -260,7 +260,7 @@ router.put('/recurring/:id', async (req, res, next) => {
       await validateSubscription(req.userId, { ...item, ...data });
       if (data.categoryId === null) {
         const plan = { ...item, ...data };
-        await applyRule(req.userId, plan);
+        if (!req.disabledModules.has('rules')) await applyRule(req.userId, plan);
         updateData.categoryId = plan.categoryId;
       }
       if (data.nextRunAt && await prisma.recurringRun.findUnique({

@@ -83,7 +83,9 @@ model User {
   rates                 ExchangeRate[]
   googleSub             String?                 @unique
   deletedTransactions   DeletedTransaction[]
-  tickets               Ticket[]
+  tickets               Ticket[]                @relation("TicketOwner")
+  assignedTickets       Ticket[]                @relation("TicketAssignee")
+  activityDays          UserActivityDay[]
   memberships           ExpenseGroupMember[]
   id                    String                  @id @default(cuid())
   name                  String
@@ -414,7 +416,18 @@ model DebtPayment {
   @@index([debtId, paidAt])
 }
 
+model UserActivityDay {
+  day       DateTime @db.Date
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([day, userId])
+  @@index([userId])
+}
+
 model Notification {
+  broadcastId String? @db.VarChar(36)
+  audience    String? @db.VarChar(32)
   id        String    @id @default(cuid())
   userId    String
   kind      String    @db.VarChar(60)
@@ -640,13 +653,16 @@ enum TicketStatus {
 model Ticket {
   id        String          @id @default(cuid())
   userId    String
-  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User            @relation("TicketOwner", fields: [userId], references: [id], onDelete: Cascade)
+  assigneeId String?
+  assignee   User?          @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   subject   String          @db.VarChar(150)
   status    TicketStatus    @default(open)
   messages  TicketMessage[]
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
 
+  @@index([assigneeId, status])
   @@index([userId, updatedAt])
   @@index([updatedAt])
 }
