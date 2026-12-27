@@ -6,10 +6,11 @@ import { rateLimit } from 'express-rate-limit';
 import { ZodError } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from './config/prisma.js';
+import { browserSession } from './services/web-session.js';
 import authRoutes from './routes/auth.routes.js';
 import financeRoutes from './routes/finance.routes.js';
 import aiRoutes from './routes/ai.routes.js';
-import { adminRequired, authRequired } from './middleware/auth.js';
+import { adminRequired, authRequired, verifiedEmailRequired } from './middleware/auth.js';
 import { runtimeMetricsMiddleware } from './services/runtime-metrics.service.js';
 import workspaceRoutes from './routes/workspace.routes.js';
 import adminRoutes from './routes/admin.routes.js';
@@ -27,22 +28,11 @@ const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
-const isAllowedCodespacesOrigin = (origin) => {
-  try {
-    const url = new URL(origin);
-    const suffix = '-5173.app.github.dev';
-    return url.protocol === 'https:'
-      && url.hostname.endsWith(suffix)
-      && url.hostname.length > suffix.length;
-  } catch {
-    return false;
-  }
-};
-
 app.use(helmet());
 app.use(cors({
+  credentials: true,
   origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin) || isAllowedCodespacesOrigin(origin)) return callback(null, true);
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
     return callback(null, false);
   }
 }));
@@ -57,7 +47,7 @@ app.get('/api/health', async (_req, res, next) => {
     next(error);
   }
 });
-app.use('/api/auth', rateLimit({
+app.use('/api/auth', browserSession(allowedOrigins), rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 100,
   standardHeaders: 'draft-8',
@@ -72,7 +62,7 @@ const adminRateLimit = rateLimit({
   legacyHeaders: false,
   message: { message: 'Quá nhiều thao tác quản trị trong thời gian ngắn. Vui lòng thử lại sau.' }
 });
-app.use('/api/admin', authRequired, adminRequired, adminRateLimit, adminRoutes);
+app.use('/api/admin', authRequired, adminRequired, verifiedEmailRequired, adminRateLimit, adminRoutes);
 app.use('/api', authRequired, financeRoutes);
 app.use('/api', authRequired, workspaceRoutes);
 app.use('/api', authRequired, receiptsRoutes);
@@ -95,7 +85,7 @@ app.use((err, _req, res, _next) => {
     if (err.code === 'P2002') return res.status(409).json({ message: 'Dữ liệu đã tồn tại' });
     if (err.code === 'P2025') return res.status(404).json({ message: 'Không tìm thấy dữ liệu' });
     if (err.code === 'P2003') return res.status(400).json({ message: 'Tham chiếu dữ liệu không hợp lệ' });
-    if (err.code === 'P2034') return res.status(409).json({ message: 'Dữ liệu vừa được thay đổi đồng thời; vui lòng thử lại' });
+    if (err.code === 'P2034' || (err.code === 'P2010' && err.meta?.code === '1020')) return res.status(409).json({ message: 'Dữ liệu vừa được thay đổi đồng thời; vui lòng thử lại' });
   }
   if (err instanceof SyntaxError && 'body' in err) {
     return res.status(400).json({ message: 'JSON không hợp lệ' });

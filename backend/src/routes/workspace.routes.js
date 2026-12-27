@@ -1,3 +1,4 @@
+import { verifiedEmailRequired } from '../middleware/auth.js';
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -39,7 +40,7 @@ function rangeFor(date, period) {
   };
 }
 
-router.post('/wallets/transfers', async (req, res, next) => {
+router.post('/wallets/transfers', verifiedEmailRequired, async (req, res, next) => {
   try {
     const data = z.object({
       fromWalletId: z.string().min(1),

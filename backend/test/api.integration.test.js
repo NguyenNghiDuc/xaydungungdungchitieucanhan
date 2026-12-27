@@ -76,6 +76,8 @@ test('SafeSpend API auth and finance integration against MySQL', async () => {
   tokenB = registerB.data.token;
   userBId = registerB.data.user.id;
 
+  await prisma.user.updateMany({ where: { id: { in: [userAId, userBId] } }, data: { emailVerifiedAt: new Date() } });
+
   const duplicate = await request('/auth/register', {
     method: 'POST',
     body: { name: 'Duplicate User', email: emailA, password: 'a-strong-password' }

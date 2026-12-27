@@ -36,6 +36,7 @@ test('Admin API permissions, audit consistency and concurrent admin protection',
   }
   const [adminA, adminB, normalUser] = created.map((item) => item.user.id);
   await prisma.user.updateMany({ where: { id: { in: [adminA, adminB] } }, data: { role: 'admin' } });
+  await prisma.user.updateMany({ where: { id: { in: [adminA, adminB, normalUser] } }, data: { emailVerifiedAt: new Date() } });
   const [tokenA, tokenB, userToken] = created.map((item) => item.token);
 
   assert.equal((await request('/admin/dashboard')).response.status, 401);

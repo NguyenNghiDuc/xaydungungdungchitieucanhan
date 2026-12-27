@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import AppLayout from './layouts/AppLayout';
 import AuthPage from './pages/AuthPage';
+import VerifyEmail from './pages/VerifyEmail';
 import Dashboard from './pages/Dashboard';
 import Transactions from './pages/Transactions';
 import Wallets from './pages/Wallets';
@@ -23,10 +24,13 @@ import Transfers from './pages/Transfers';
 function Protected({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="grid min-h-screen place-items-center">Đang tải...</div>;
-  return user ? children : <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (!user.emailVerifiedAt) return <Navigate to="/verify-email" replace />;
+  return children;
 }
 export default function App() {
   return <AuthProvider><Routes>
+    <Route path="/verify-email" element={<VerifyEmail />} />
     <Route path="/login" element={<AuthPage />} />
     <Route element={<Protected><AppLayout /></Protected>}>
       <Route path="/" element={<Navigate to="/dashboard" replace />} />

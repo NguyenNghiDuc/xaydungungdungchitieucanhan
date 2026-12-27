@@ -1,52 +1,82 @@
 import axios from 'axios';
 
-const getApiBaseUrl = () => {
-  const configuredUrl = import.meta.env.VITE_API_URL?.trim();
-  if (configuredUrl) return configuredUrl.endsWith('/') ? configuredUrl.slice(0, -1) : configuredUrl;
-
-  if (typeof window !== 'undefined') {
-    const hostname = window.location.hostname;
-    const webSuffix = '-5173.app.github.dev';
-    if (hostname.endsWith(webSuffix)) {
-      const apiHostname = hostname.slice(0, -webSuffix.length) + '-4000.app.github.dev';
-      return `${window.location.protocol}//${apiHostname}/api`;
-    }
-  }
-
-  return 'http://localhost:4000/api';
+const config = {
+  baseURL: import.meta.env.VITE_API_URL?.trim().replace(/\/$/, '') || '/api',
+  timeout: 15000,
+  withCredentials: true,
+  headers: { 'X-SafeSpend-Client': 'web' }
 };
 
-export const api = axios.create({
-  baseURL: getApiBaseUrl(),
-  timeout: 15000
-});
+export const api = axios.create(config);
+const sessionApi = axios.create(config);
+// Retire the old persistent tokens. Only a non-secret change marker is shared
+// across tabs. It cannot authenticate a request or restore a session by itself.
+localStorage.removeItem('safespend_token');
+localStorage.removeItem('safespend_refresh_token');
+const marker = 'safespend_web_session';
+let version = localStorage.getItem(marker);
+let accessToken;
 let refreshRequest;
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('safespend_token');
-  if (token) config.headers.Authorization = `Bearer ${token}`;
-  return config;
+
+export const hasSession = () => Boolean(version);
+export function startSession(data) {
+  accessToken = data.accessToken;
+  version = String(Date.now());
+  localStorage.setItem(marker, version);
+}
+
+export function endSession() {
+  accessToken = undefined;
+  if (version === localStorage.getItem(marker)) localStorage.removeItem(marker);
+  version = null;
+  window.dispatchEvent(new Event('safespend:session-expired'));
+}
+
+window.addEventListener('storage', event => {
+  if ((event.key === marker || event.key === null) && localStorage.getItem(marker) !== version) {
+    // Clear the entire view when another tab changes accounts.
+    accessToken = undefined;
+    window.location.reload();
+  }
 });
 
-api.interceptors.response.use((response) => response, async (error) => {
+export function refreshSession() {
+  if (refreshRequest) return refreshRequest;
+  const expected = version;
+  const active = () => expected && version === expected && localStorage.getItem(marker) === expected;
+  const refresh = async () => {
+    if (!active()) throw new Error('Phiên đã thay đổi');
+    const { data } = await sessionApi.post('/auth/refresh', {});
+    if (!active()) throw new Error('Phiên đã thay đổi');
+    accessToken = data.accessToken;
+    return data.user;
+  };
+  // Serialize rotations across tabs, then share one request within this tab.
+  const pending = navigator.locks ? navigator.locks.request('safespend-refresh', refresh) : refresh();
+  refreshRequest = pending.catch(error => {
+    if (active() && error.response?.status === 401) endSession();
+    throw error;
+  }).finally(() => { refreshRequest = null; });
+  return refreshRequest;
+}
+
+api.interceptors.request.use(request => {
+  if (accessToken) {
+    request.headers.Authorization = `Bearer ${accessToken}`;
+    request.sessionVersion = version;
+  }
+  return request;
+});
+
+api.interceptors.response.use(response => response, async error => {
   const original = error.config;
-  const refreshToken = localStorage.getItem('safespend_refresh_token');
-  if (error.response?.status !== 401 || !original || original._retried || original.url?.includes('/auth/refresh') || !refreshToken) {
-    return Promise.reject(error);
+  if (error.response?.status !== 401 || !original?.sessionVersion || original._retried ||
+      original.sessionVersion !== version || version !== localStorage.getItem(marker)) {
+    throw error;
   }
   original._retried = true;
-  try {
-    refreshRequest ||= axios.post(`${api.defaults.baseURL}/auth/refresh`, { refreshToken }, { timeout: 15000 });
-    const { data } = await refreshRequest;
-    refreshRequest = null;
-    localStorage.setItem('safespend_token', data.accessToken);
-    localStorage.setItem('safespend_refresh_token', data.refreshToken);
-    original.headers.Authorization = `Bearer ${data.accessToken}`;
-    return api(original);
-  } catch (refreshError) {
-    refreshRequest = null;
-    localStorage.removeItem('safespend_token');
-    localStorage.removeItem('safespend_refresh_token');
-    window.dispatchEvent(new Event('safespend:session-expired'));
-    return Promise.reject(refreshError);
-  }
+  // A concurrent 401 may arrive after another request already renewed the JWT.
+  if (original.headers.Authorization === `Bearer ${accessToken}`) await refreshSession();
+  if (!accessToken || original.sessionVersion !== version) throw error;
+  return api(original);
 });

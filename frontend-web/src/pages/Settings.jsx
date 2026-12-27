@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from '../services/api';
+import { api, endSession } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { applyTheme } from '../utils/theme';
 import '../styles/Settings.css';
@@ -18,8 +18,8 @@ export default function Settings() {
   const [securityRisk, setSecurityRisk] = useState(null);
   const [twoFactorPassword, setTwoFactorPassword] = useState('');
   const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [twoFactorBusy, setTwoFactorBusy] = useState(false);
   const [twoFactorAction, setTwoFactorAction] = useState('');
-  const [code, setCode] = useState('');
   const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [showPasswords, setShowPasswords] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
@@ -29,7 +29,6 @@ export default function Settings() {
   const [avatarUrl, setAvatarUrl] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [revokeTarget, setRevokeTarget] = useState(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
@@ -88,23 +87,14 @@ export default function Settings() {
       setAvatarUrl(URL.createObjectURL(file));
     }, 'Đã cập nhật ảnh đại diện');
   };
-  const sendOtp = () => save(() => api.post('/auth/email/otp/request'), 'Đã gửi yêu cầu mã xác thực; kiểm tra email');
-  const verifyEmail = async (event) => {
-    event.preventDefault();
-    await save(async () => {
-      await api.post('/auth/email/otp/verify', { code });
-      const { data } = await api.get('/auth/me');
-      updateUser(data);
-      setCode('');
-    }, 'Email đã được xác thực');
-  };
   const changePassword = async (event) => {
     event.preventDefault();
     if (passwords.newPassword !== passwords.confirmPassword) { setError('Mật khẩu xác nhận không khớp'); return; }
     if (passwords.newPassword.length < 8) { setError('Mật khẩu mới cần ít nhất 8 ký tự'); return; }
     setChangingPassword(true);
     await save(async () => {
-      await api.put('/auth/password', passwords);
+      const { currentPassword, newPassword } = passwords;
+      await api.put('/auth/password', { currentPassword, newPassword });
       setPasswords({ currentPassword: '', newPassword: '', confirmPassword: '' });
       await loadSessions();
       await loadSecurityActivity();
@@ -120,15 +110,20 @@ export default function Settings() {
     }, 'Đã thu hồi phiên đăng nhập');
   };
   const requestTwoFactorChange = async (action) => {
+    if (twoFactorBusy) return;
+    setTwoFactorBusy(true);
     await save(async () => {
       await api.post('/auth/security/2fa/request', { currentPassword: twoFactorPassword, action });
       setTwoFactorAction(action);
       setTwoFactorPassword('');
       setTwoFactorCode('');
     }, 'Đã gửi mã OTP tới email của bạn');
+    setTwoFactorBusy(false);
   };
   const verifyTwoFactorChange = async (event) => {
     event.preventDefault();
+    if (twoFactorBusy) return;
+    setTwoFactorBusy(true);
     await save(async () => {
       const { data } = await api.post('/auth/security/2fa/verify', { code: twoFactorCode, action: twoFactorAction });
       updateUser({ twoFactorEnabled: data.twoFactorEnabled });
@@ -136,6 +131,7 @@ export default function Settings() {
       setTwoFactorCode('');
       await loadSecurityActivity();
     }, 'Đã cập nhật xác thực hai bước');
+    setTwoFactorBusy(false);
   };
   const revokeOtherSessions = () => {
     if (!window.confirm('Đăng xuất tất cả thiết bị khác? Phiên hiện tại vẫn được giữ.')) return;
@@ -149,7 +145,7 @@ export default function Settings() {
     if (!deletePassword || deleteConfirmation !== 'XOA TAI KHOAN') return;
     await save(async () => {
       await api.delete('/auth/me', { data: { password: deletePassword } });
-      await logout();
+      endSession();
     }, 'Tài khoản đã bị xóa');
   };
 
@@ -170,7 +166,6 @@ export default function Settings() {
           <div className="text-sm text-slate-500">{user?.email}<div className="mt-1">{user?.emailVerifiedAt ? 'Email đã xác thực' : 'Email chưa xác thực'}</div></div>
         </div>
         <form onSubmit={updateProfile} className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">Họ và tên<input className="input mt-1 w-full" value={profile.name} onChange={(event) => setProfile((current) => ({ ...current, name: event.target.value }))} minLength={2} maxLength={100} required/></label><label className="text-sm">Số điện thoại<input className="input mt-1 w-full" type="tel" inputMode="tel" autoComplete="tel" placeholder="0912345678 hoặc +84912345678" value={profile.phoneNumber} onChange={(event) => setProfile((current) => ({ ...current, phoneNumber: event.target.value }))} maxLength={20} pattern="(?:\+84|0)(?:3|5|7|8|9)[0-9]{8}" title="Nhập số điện thoại Việt Nam gồm 10 số hoặc bắt đầu bằng +84"/></label><button disabled={savingProfile} className="btn-primary sm:col-span-2 sm:justify-self-start disabled:opacity-60">{savingProfile ? "Đang lưu…" : "Lưu thông tin"}</button></form>
-        {!user?.emailVerifiedAt && <div className="mt-4 flex flex-wrap gap-2"><button onClick={sendOtp} className="btn-secondary">Gửi OTP email</button><form onSubmit={verifyEmail} className="flex gap-2"><input className="input max-w-40" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="Mã 6 số" value={code} onChange={(event) => setCode(event.target.value)} required/><button className="btn-primary">Xác thực</button></form></div>}
       </section>
 
       <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
@@ -187,7 +182,34 @@ export default function Settings() {
 
       <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <div className="flex items-center justify-between gap-3"><div><h2 className="font-bold">Xác thực hai bước qua email</h2><p className="mt-1 text-xs text-slate-500">Khi bật, mỗi lần đăng nhập cần thêm mã OTP gửi tới email.</p></div><span className={user?.twoFactorEnabled ? 'rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700' : 'rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600'}>{user?.twoFactorEnabled ? 'Đang bật' : 'Đang tắt'}</span></div>
-        {!twoFactorAction ? <div className="mt-4 flex flex-wrap items-end gap-2"><label className="min-w-52 flex-1 text-sm">Mật khẩu hiện tại<input className="input mt-1" type="password" value={twoFactorPassword} onChange={(event) => setTwoFactorPassword(event.target.value)} placeholder="Nhập mật khẩu để xác nhận"/></label><button className="btn-primary" disabled={!twoFactorPassword} onClick={() => requestTwoFactorChange(user?.twoFactorEnabled ? 'disable' : 'enable')}>{user?.twoFactorEnabled ? 'Tắt xác thực 2 bước' : 'Bật xác thực 2 bước'}</button></div> : <form onSubmit={verifyTwoFactorChange} className="mt-4 flex flex-wrap gap-2"><input className="input max-w-44" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="Mã OTP 6 số" value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value)} required/><button className="btn-primary">Xác nhận {twoFactorAction === 'enable' ? 'bật' : 'tắt'}</button><button type="button" className="btn-secondary" onClick={() => setTwoFactorAction('')}>Hủy</button></form>}
+        {!twoFactorAction ? (
+          <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={event => {
+            event.preventDefault();
+            requestTwoFactorChange(user.twoFactorEnabled ? 'disable' : 'enable');
+          }}>
+            <label className="min-w-52 flex-1 text-sm">
+              Mật khẩu hiện tại
+              <input className="input mt-1" required type="password" autoComplete="current-password"
+                value={twoFactorPassword} onChange={event => setTwoFactorPassword(event.target.value)}
+                placeholder="Nhập mật khẩu để xác nhận" />
+            </label>
+            <button className="btn-primary" disabled={twoFactorBusy || !twoFactorPassword}>
+              {user.twoFactorEnabled ? 'Tắt xác thực 2 bước' : 'Bật xác thực 2 bước'}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={verifyTwoFactorChange} className="mt-4 flex flex-wrap items-center gap-2">
+            <p className="w-full break-words text-sm">Nhập mã gửi đến {user.email} trong 10 phút.</p>
+            <input className="input max-w-44" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
+              aria-label="Mã OTP 2FA" autoComplete="one-time-code" placeholder="Mã OTP 6 số" value={twoFactorCode}
+              onChange={event => setTwoFactorCode(event.target.value.replace(/\D/g, ''))} required />
+            <button disabled={twoFactorBusy || twoFactorCode.length !== 6} className="btn-primary">
+              Xác nhận {twoFactorAction === 'enable' ? 'bật' : 'tắt'}
+            </button>
+            <button type="button" className="btn-secondary" disabled={twoFactorBusy}
+              onClick={() => { setTwoFactorAction(''); setTwoFactorCode(''); setMessage(''); setError(''); }}>Hủy</button>
+          </form>
+        )}
       </section>
 
       <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">

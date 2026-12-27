@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { maxLifetime } from '../services/web-session.js';
 import { prisma } from '../config/prisma.js';
 
 export async function authRequired(req, res, next) {
@@ -19,14 +20,15 @@ export async function authRequired(req, res, next) {
       where: {
         id: payload.sub,
         status: 'active',
-        sessions: { some: { id: payload.sid, revokedAt: null, expiresAt: { gt: new Date() } } }
+        sessions: { some: { id: payload.sid, revokedAt: null, createdAt: { gt: new Date(Date.now() - maxLifetime) }, expiresAt: { gt: new Date() } } }
       },
-      select: { id: true, role: true }
+      select: { id: true, role: true, emailVerifiedAt: true }
     });
     if (!user) return res.status(401).json({ message: 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi' });
     req.userId = payload.sub;
     req.sessionId = payload.sid;
     req.userRole = user.role;
+    req.emailVerified = Boolean(user.emailVerifiedAt);
     next();
   } catch (error) {
     next(error);
@@ -38,3 +40,10 @@ export function adminRequired(req, res, next) {
   next();
 }
 
+
+export function verifiedEmailRequired(req, res, next) {
+  if (!req.emailVerified) {
+    return res.status(403).json({ code: 'EMAIL_VERIFICATION_REQUIRED', message: 'Hãy xác minh email để tiếp tục.' });
+  }
+  next();
+}

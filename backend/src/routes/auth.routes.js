@@ -8,10 +8,12 @@ import { fileURLToPath } from 'node:url';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
-import { authRequired } from '../middleware/auth.js';
+import { authRequired, verifiedEmailRequired } from '../middleware/auth.js';
 import { serialize } from '../utils/serialize.js';
 import { DEFAULT_CATEGORIES } from '../utils/defaults.js';
-import { sendOtpEmail } from '../services/email.service.js';
+import { createOtp, consumeOtp } from '../services/otp.service.js';
+import { loginLimit, sendLimit, verifyLimit } from '../middleware/auth-limits.js';
+import { idleWindow, maxLifetime, readRefreshCookie, clearRefreshCookie, sendSession } from '../services/web-session.js';
 import { sendPushToUser } from '../services/push.service.js';
 
 const router = Router();
@@ -28,10 +30,8 @@ const avatarUpload = multer({
   fileFilter: (_req, file, callback) => callback(null, ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype))
 });
 
-const otpHash = (code) => crypto.createHmac('sha256', process.env.JWT_SECRET).update(code).digest('hex');
-const sameHash = (left, right) => crypto.timingSafeEqual(Buffer.from(left, 'hex'), Buffer.from(right, 'hex'));
 const refreshHash = (token) => crypto.createHash('sha256').update(token).digest('hex');
-const userShape = (user) => ({ id: user.id, name: user.name, email: user.email, avatar: user.avatar, role: user.role, emailVerifiedAt: user.emailVerifiedAt, twoFactorEnabled: Boolean(user.twoFactorEnabled) });
+const userShape = (user) => ({ id: user.id, name: user.name, email: user.email, avatar: user.avatar, phoneNumber: user.phoneNumber, role: user.role, emailVerifiedAt: user.emailVerifiedAt, twoFactorEnabled: Boolean(user.twoFactorEnabled) });
 
 function createAccessToken(user, sessionId) {
   return jwt.sign({ sub: user.id, sid: sessionId }, process.env.JWT_SECRET, {
@@ -63,7 +63,7 @@ async function createSession(user, req, { detectNewDevice = false } = {}) {
     !previousLogins.some((item) => new Date(item.createdAt).getUTCHours() === currentUtcHour);
 
   const refreshToken = crypto.randomBytes(48).toString('base64url');
-  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(Date.now() + idleWindow);
   const session = await prisma.authSession.create({
     data: {
       userId: user.id,
@@ -96,43 +96,14 @@ async function createSession(user, req, { detectNewDevice = false } = {}) {
     }
   }
   const accessToken = createAccessToken(user, session.id);
-  return { token: accessToken, accessToken, refreshToken, user: serialize(userShape(user)) };
-}
-
-async function createOtp(user, modelName, subject) {
-  const code = String(crypto.randomInt(100000, 1000000));
-  const model = prisma[modelName];
-  await model.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
-  await model.create({
-    data: {
-      userId: user.id,
-      codeHash: otpHash(code),
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000)
-    }
-  });
-  await sendOtpEmail({ to: user.email, subject, code });
-}
-
-async function consumeOtp(userId, modelName, code) {
-  const model = prisma[modelName];
-  const record = await model.findFirst({
-    where: { userId, usedAt: null, expiresAt: { gt: new Date() }, attempts: { lt: 5 } },
-    orderBy: { createdAt: 'desc' }
-  });
-  if (!record) return false;
-  const valid = sameHash(record.codeHash, otpHash(code));
-  await model.update({
-    where: { id: record.id },
-    data: valid ? { usedAt: new Date() } : { attempts: { increment: 1 } }
-  });
-  return valid;
+  return { token: accessToken, accessToken, refreshToken, expiresAt, user: serialize(userShape(user)) };
 }
 
 async function sendEmailVerification(user) {
   await createOtp(user, 'emailVerificationCode', 'Xác thực email SafeSpend');
 }
 
-router.post('/register', async (req, res, next) => {
+router.post('/register', sendLimit, async (req, res, next) => {
   try {
     const data = z.object({
       name: z.string().trim().min(2).max(100),
@@ -161,15 +132,56 @@ router.post('/register', async (req, res, next) => {
       });
       return created;
     });
-    await sendEmailVerification(user);
-    res.status(201).json({ ...(await createSession(user, req)), emailVerificationRequired: true });
+    let verificationSent = true;
+    try { await sendEmailVerification(user); }
+    catch (error) {
+      if (error.status !== 503) throw error;
+      // The account has already been committed. Let the user retry delivery
+      // from the verification screen instead of registering a second time.
+      verificationSent = false;
+    }
+    const session = await createSession(user, req);
+    sendSession(req, res.status(201), { ...session, emailVerificationRequired: true, verificationSent });
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: error.issues[0]?.message || 'Dữ liệu không hợp lệ' });
     next(error);
   }
 });
 
-router.post('/login', async (req, res, next) => {
+async function sendLoginChallenge(user, res) {
+  const jti = await createOtp(user, 'twoFactorCode', 'Mã xác thực đăng nhập SafeSpend', 'login');
+  const challengeToken = jwt.sign({ sub: user.id, purpose: 'two_factor_login', jti }, process.env.JWT_SECRET, {
+    expiresIn: '10m', algorithm: 'HS256'
+  });
+  return res.json({ requiresTwoFactor: true, challengeToken, message: 'Mã xác thực đã được gửi tới email của bạn.' });
+}
+
+async function challengeUser(challengeToken) {
+  let payload;
+  try { payload = jwt.verify(challengeToken, process.env.JWT_SECRET, { algorithms: ['HS256'] }); }
+  catch { return null; }
+  if (payload.purpose !== 'two_factor_login' || typeof payload.sub !== 'string' || typeof payload.jti !== 'string') return null;
+  const user = await prisma.user.findUnique({ where: { id: payload.sub } });
+  if (user?.status !== 'active' || !user.twoFactorEnabled) return null;
+  return { user, id: payload.jti };
+}
+
+router.post('/login/2fa/resend', sendLimit, async (req, res, next) => {
+  try {
+    const { challengeToken } = z.object({ challengeToken: z.string().min(20) }).strict().parse(req.body);
+    const challenge = await challengeUser(challengeToken);
+    if (challenge) {
+      const used = await prisma.twoFactorCode.updateMany({
+        where: { id: challenge.id, userId: challenge.user.id, usedAt: null, expiresAt: { gt: new Date() } },
+        data: { usedAt: new Date() }
+      });
+      if (used.count === 1) return await sendLoginChallenge(challenge.user, res);
+    }
+    res.status(401).json({ message: 'Phiên xác thực đã hết hạn. Hãy đăng nhập lại.' });
+  } catch (error) { next(error); }
+});
+
+router.post('/login', loginLimit, async (req, res, next) => {
   try {
     const data = z.object({ email: z.string().email(), password: z.string().min(1) }).strict().parse(req.body);
     const user = await prisma.user.findUnique({ where: { email: data.email.toLowerCase() } });
@@ -197,46 +209,38 @@ router.post('/login', async (req, res, next) => {
     }
     if (user.status !== 'active') return res.status(403).json({ message: 'Tài khoản đã bị khóa' });
     if (user.twoFactorEnabled) {
-      await createOtp(user, 'twoFactorCode', 'Mã xác thực đăng nhập SafeSpend');
-      const challengeToken = jwt.sign({ sub: user.id, purpose: 'two_factor_login' }, process.env.JWT_SECRET, {
-        expiresIn: '10m', algorithm: 'HS256'
+      return sendLimit(req, res, error => {
+        if (error) return next(error);
+        sendLoginChallenge(user, res).catch(next);
       });
-      return res.json({ requiresTwoFactor: true, challengeToken, message: 'Mã xác thực đã được gửi tới email của bạn.' });
     }
-    res.json(await createSession(user, req, { detectNewDevice: true }));
+    sendSession(req, res, await createSession(user, req, { detectNewDevice: true }));
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Dữ liệu không hợp lệ' });
     next(error);
   }
 });
 
-router.post('/login/2fa/verify', async (req, res, next) => {
+router.post('/login/2fa/verify', verifyLimit, async (req, res, next) => {
   try {
     const { challengeToken, code } = z.object({
       challengeToken: z.string().min(20),
       code: z.string().regex(/^\d{6}$/)
     }).strict().parse(req.body);
-    let payload;
-    try { payload = jwt.verify(challengeToken, process.env.JWT_SECRET, { algorithms: ['HS256'] }); }
-    catch { return res.status(401).json({ message: 'Phiên xác thực hai bước không hợp lệ hoặc đã hết hạn' }); }
-    if (payload.purpose !== 'two_factor_login' || !payload.sub) {
-      return res.status(401).json({ message: 'Phiên xác thực hai bước không hợp lệ' });
-    }
-    const user = await prisma.user.findUnique({ where: { id: payload.sub } });
-    if (!user || user.status !== 'active' || !user.twoFactorEnabled) {
-      return res.status(401).json({ message: 'Không thể hoàn tất xác thực đăng nhập' });
-    }
-    if (!(await consumeOtp(user.id, 'twoFactorCode', code))) {
+    const challenge = await challengeUser(challengeToken);
+    if (!challenge) return res.status(401).json({ message: 'Phiên xác thực đã hết hạn. Hãy đăng nhập lại.' });
+    const { user, id } = challenge;
+    if (!(await consumeOtp(user.id, 'twoFactorCode', code, 'login', id))) {
       return res.status(400).json({ message: 'Mã OTP không hợp lệ, đã hết hạn hoặc vượt quá số lần thử' });
     }
-    res.json(await createSession(user, req, { detectNewDevice: true }));
+    sendSession(req, res, await createSession(user, req, { detectNewDevice: true }));
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Mã xác thực không hợp lệ' });
     next(error);
   }
 });
 
-router.post('/security/2fa/request', authRequired, async (req, res, next) => {
+router.post('/security/2fa/request', authRequired, verifiedEmailRequired, sendLimit, async (req, res, next) => {
   try {
     const { currentPassword, action } = z.object({
       currentPassword: z.string().min(1),
@@ -249,7 +253,7 @@ router.post('/security/2fa/request', authRequired, async (req, res, next) => {
     if ((action === 'enable' && user.twoFactorEnabled) || (action === 'disable' && !user.twoFactorEnabled)) {
       return res.status(409).json({ message: 'Trạng thái xác thực hai bước đã thay đổi' });
     }
-    await createOtp(user, 'twoFactorCode', action === 'enable' ? 'Bật xác thực hai bước SafeSpend' : 'Tắt xác thực hai bước SafeSpend');
+    await createOtp(user, 'twoFactorCode', action === 'enable' ? 'Bật xác thực hai bước SafeSpend' : 'Tắt xác thực hai bước SafeSpend', `settings:${action}:${req.sessionId}`);
     res.json({ message: 'Mã OTP đã được gửi tới email tài khoản.' });
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Thông tin xác thực không hợp lệ' });
@@ -257,7 +261,7 @@ router.post('/security/2fa/request', authRequired, async (req, res, next) => {
   }
 });
 
-router.post('/security/2fa/verify', authRequired, async (req, res, next) => {
+router.post('/security/2fa/verify', authRequired, verifiedEmailRequired, verifyLimit, async (req, res, next) => {
   try {
     const { code, action } = z.object({
       code: z.string().regex(/^\d{6}$/),
@@ -267,7 +271,7 @@ router.post('/security/2fa/verify', authRequired, async (req, res, next) => {
     if (!user || (action === 'enable' && user.twoFactorEnabled) || (action === 'disable' && !user.twoFactorEnabled)) {
       return res.status(409).json({ message: 'Trạng thái xác thực hai bước đã thay đổi' });
     }
-    if (!(await consumeOtp(user.id, 'twoFactorCode', code))) {
+    if (!(await consumeOtp(user.id, 'twoFactorCode', code, `settings:${action}:${req.sessionId}`))) {
       return res.status(400).json({ message: 'Mã OTP không hợp lệ, đã hết hạn hoặc vượt quá số lần thử' });
     }
     await prisma.$transaction([
@@ -293,22 +297,26 @@ router.post('/security/2fa/verify', authRequired, async (req, res, next) => {
 
 router.post('/refresh', async (req, res, next) => {
   try {
-    const { refreshToken } = z.object({ refreshToken: z.string().min(32) }).strict().parse(req.body);
+    const refreshToken = req.webSession ? readRefreshCookie(req)
+      : z.object({ refreshToken: z.string().min(32) }).strict().parse(req.body).refreshToken;
+    if (!refreshToken) return res.status(401).json({ message: 'Chưa đăng nhập' });
     const session = await prisma.authSession.findUnique({
       where: { refreshTokenHash: refreshHash(refreshToken) },
       include: { user: true }
     });
-    if (!session || session.revokedAt || session.expiresAt <= new Date() || session.user.status !== 'active') {
+    if (!session || session.revokedAt || session.expiresAt <= new Date() ||
+        session.createdAt.getTime() + maxLifetime <= Date.now() || session.user.status !== 'active') {
       return res.status(401).json({ message: 'Refresh token không hợp lệ hoặc đã hết hạn' });
     }
+    const expiresAt = new Date(Math.min(Date.now() + idleWindow, session.createdAt.getTime() + maxLifetime));
     const nextRefreshToken = crypto.randomBytes(48).toString('base64url');
     const updated = await prisma.authSession.updateMany({
       where: { id: session.id, refreshTokenHash: session.refreshTokenHash, revokedAt: null, expiresAt: { gt: new Date() } },
-      data: { refreshTokenHash: refreshHash(nextRefreshToken), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }
+      data: { refreshTokenHash: refreshHash(nextRefreshToken), expiresAt }
     });
     if (!updated.count) return res.status(401).json({ message: 'Refresh token đã được sử dụng hoặc bị thu hồi' });
     const accessToken = createAccessToken(session.user, session.id);
-    res.json({ token: accessToken, accessToken, refreshToken: nextRefreshToken, user: serialize(userShape(session.user)) });
+    sendSession(req, res, { token: accessToken, accessToken, expiresAt, refreshToken: nextRefreshToken, user: serialize(userShape(session.user)) });
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Dữ liệu không hợp lệ' });
     next(error);
@@ -318,6 +326,7 @@ router.post('/refresh', async (req, res, next) => {
 router.post('/logout', authRequired, async (req, res, next) => {
   try {
     await prisma.authSession.updateMany({ where: { id: req.sessionId, userId: req.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    clearRefreshCookie(req, res);
     res.status(204).end();
   } catch (error) { next(error); }
 });
@@ -492,7 +501,7 @@ router.get('/me/avatar/:filename', authRequired, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.post('/email/otp/request', authRequired, async (req, res, next) => {
+router.post('/email/otp/request', authRequired, sendLimit, async (req, res, next) => {
   try {
     const user = await prisma.user.findUnique({ where: { id: req.userId } });
     if (!user.emailVerifiedAt) await sendEmailVerification(user);
@@ -500,20 +509,21 @@ router.post('/email/otp/request', authRequired, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.post('/email/otp/verify', authRequired, async (req, res, next) => {
+router.post('/email/otp/verify', authRequired, verifyLimit, async (req, res, next) => {
   try {
     const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).strict().parse(req.body);
     const verified = await consumeOtp(req.userId, 'emailVerificationCode', code);
     if (!verified) return res.status(400).json({ message: 'Mã OTP không hợp lệ, đã hết hạn hoặc vượt quá số lần thử' });
-    await prisma.user.update({ where: { id: req.userId }, data: { emailVerifiedAt: new Date() } });
-    res.json({ message: 'Email đã được xác thực' });
+    const emailVerifiedAt = new Date();
+    await prisma.user.update({ where: { id: req.userId }, data: { emailVerifiedAt } });
+    res.json({ message: 'Email đã được xác thực', emailVerifiedAt });
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Mã OTP phải gồm 6 chữ số' });
     next(error);
   }
 });
 
-router.post('/forgot-password', async (req, res, next) => {
+router.post('/forgot-password', sendLimit, async (req, res, next) => {
   try {
     const { email } = z.object({ email: z.string().email() }).strict().parse(req.body);
     const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
@@ -525,7 +535,7 @@ router.post('/forgot-password', async (req, res, next) => {
   }
 });
 
-router.post('/reset-password', async (req, res, next) => {
+router.post('/reset-password', verifyLimit, async (req, res, next) => {
   try {
     const data = z.object({
       email: z.string().email(),
@@ -539,6 +549,7 @@ router.post('/reset-password', async (req, res, next) => {
     const password = await bcrypt.hash(data.password, 12);
     await prisma.$transaction([
       prisma.user.update({ where: { id: user.id }, data: { password } }),
+      prisma.twoFactorCode.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } }),
       prisma.authSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
       prisma.auditLog.create({ data: {
         actorUserId: user.id, action: 'security.password_reset', targetType: 'user', targetId: user.id,
@@ -556,7 +567,7 @@ router.post('/reset-password', async (req, res, next) => {
   }
 });
 
-router.put('/password', authRequired, async (req, res, next) => {
+router.put('/password', authRequired, verifiedEmailRequired, async (req, res, next) => {
   try {
     const { currentPassword, newPassword } = z.object({
       currentPassword: z.string().min(1),
@@ -569,6 +580,8 @@ router.put('/password', authRequired, async (req, res, next) => {
     const password = await bcrypt.hash(newPassword, 12);
     const revoked = await prisma.$transaction(async (tx) => {
       await tx.user.update({ where: { id: user.id }, data: { password } });
+      await tx.twoFactorCode.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
+      await tx.passwordResetCode.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
       const result = await tx.authSession.updateMany({
         where: { userId: user.id, id: { not: req.sessionId }, revokedAt: null },
         data: { revokedAt: new Date() }
@@ -598,6 +611,7 @@ router.delete('/me', authRequired, async (req, res, next) => {
       return res.status(400).json({ message: 'Mật khẩu không đúng' });
     }
     await prisma.user.delete({ where: { id: user.id } });
+    clearRefreshCookie(req, res);
     res.status(204).end();
   } catch (error) {
     if (error instanceof z.ZodError) return res.status(400).json({ message: 'Cần mật khẩu để xác nhận xóa tài khoản' });

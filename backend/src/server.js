@@ -8,7 +8,8 @@ if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL must be configured'
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET must be configured with at least 32 characters');
 }
-if (process.env.NODE_ENV === 'production' && process.env.JWT_SECRET.includes('change-this')) {
+const sampleSecrets = ['change-this', 'replace-with-a-random-secret', 'local-development-only-secret', 'ci-only-secret'];
+if (process.env.NODE_ENV === 'production' && sampleSecrets.some(sample => process.env.JWT_SECRET.includes(sample))) {
   throw new Error('Do not use the example JWT_SECRET in production');
 }
 const port = Number(process.env.PORT || 4000);
