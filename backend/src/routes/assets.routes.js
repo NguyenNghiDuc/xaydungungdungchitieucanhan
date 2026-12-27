@@ -1,3 +1,4 @@
+import { creditBalances } from '../services/credit.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/prisma.js';
@@ -15,8 +16,11 @@ const assetInput = z.object({
 
 router.get('/assets', async (req, res, next) => {
   try {
-    const items = await prisma.asset.findMany({ where: { userId: req.userId }, orderBy: { updatedAt: 'desc' } });
-    res.json(serialize({ items, total: items.reduce((sum, item) => sum + Number(item.currentValue), 0) }));
+    const [items, credit] = await Promise.all([
+      prisma.asset.findMany({ where: { userId: req.userId }, orderBy: { updatedAt: 'desc' } }),
+      creditBalances(prisma, req.userId)
+    ]);
+    res.json(serialize({ items, credit, total: items.reduce((sum, item) => sum + Number(item.currentValue), 0) }));
   } catch (error) { next(error); }
 });
 router.post('/assets', async (req, res, next) => {

@@ -33,7 +33,7 @@ router.post('/:id/restore', async (req, res, next) => {
       const record = await tx.deletedTransaction.findFirst({ where });
       if (!record || !(await tx.deletedTransaction.deleteMany({ where })).count) return false;
       const { walletId, amount, type, categoryId, recurringId, merchant, note, date,
-        receiptId, runId, aiClassified, createdAt } = record.snapshot;
+        receiptId, runId, aiClassified, createdAt, parts = [], edits = [] } = record.snapshot;
       const { userId, id } = record;
       const wallet = await tx.wallet.updateMany({
         where: { id: walletId, userId, ...(type === 'expense' && { balance: { gte: amount } }) },
@@ -42,7 +42,15 @@ router.post('/:id/restore', async (req, res, next) => {
       if (!wallet.count) throw Object.assign(new Error('Ví gốc đã bị xóa hoặc không đủ số dư để khôi phục.'), { status: 409 });
       const category = categoryId && await tx.category.findFirst({ where: { id: categoryId, userId, type } });
       const recurring = recurringId && await tx.recurringTransaction.findFirst({ where: { id: recurringId, userId } });
+      const categories = await tx.category.findMany({
+        where: { userId, type, id: { in: parts.map(p => p.categoryId).filter(Boolean) } }, select: { id: true }
+      });
+      const valid = new Set(categories.map(c => c.id));
       await tx.transaction.create({ data: {
+        ...(parts.length && { parts: { create: parts.map(p => ({
+          amount: p.amount, categoryId: valid.has(p.categoryId) ? p.categoryId : null
+        })) } }),
+        ...(edits.length && { edits: { create: edits.map(({ before, after, createdAt }) => ({ before, after, createdAt })) } }),
         id, userId, walletId, amount, type, date, note, merchant, createdAt, aiClassified,
         categoryId: category?.id || null, recurringId: recurring?.id || null
       } });

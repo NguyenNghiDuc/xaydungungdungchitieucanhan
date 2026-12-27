@@ -1,3 +1,4 @@
+import { categoryTotals, categorySum, withParts, allocatedRows } from '../services/transaction-parts.js';
 import { Router } from 'express';
 import multer from 'multer';
 import { createWorker } from 'tesseract.js';
@@ -66,7 +67,7 @@ async function buildFinancialContext(userId) {
   const [transactions, budgets, wallets, goals, debts] = await Promise.all([
     prisma.transaction.findMany({
       where: { userId, date: { gte: historyStart } },
-      include: { category: { select: { name: true } }, wallet: { select: { currency: true } } },
+      include: { parts: withParts, category: { select: { name: true } }, wallet: { select: { currency: true } } },
       orderBy: { date: 'desc' },
       take: 5000
     }),
@@ -94,8 +95,10 @@ async function buildFinancialContext(userId) {
       if (item.type === 'expense') record.expense += Number(item.amount);
     }
     if (item.type === 'expense') {
-      const name = item.category?.name || 'Khác';
-      expenseByCategory.set(name, (expenseByCategory.get(name) || 0) + Number(item.amount));
+      for (const part of allocatedRows([item])) {
+        const name = part.category?.name || 'Khác';
+        expenseByCategory.set(name, (expenseByCategory.get(name) || 0) + Number(part.amount));
+      }
     }
   }
   const monthlyTrend = [...monthly.entries()].map(([month, value]) => ({
@@ -213,7 +216,7 @@ router.get('/agent/insights', async (req, res, next) => {
     const [transactions, budgets, goals, wallets, debts] = await Promise.all([
       prisma.transaction.findMany({
         where: { userId: req.userId, date: { gte: start } },
-        include: { category: { select: { name: true } }, wallet: { select: { currency: true } } },
+        include: { parts: withParts, category: { select: { name: true } }, wallet: { select: { currency: true } } },
         orderBy: { date: 'desc' }, take: 5000
       }),
       prisma.budget.findMany({ where: { userId: req.userId, startDate: { lte: now }, OR: [{ endDate: null }, { endDate: { gte: now } }] }, include: { category: { select: { name: true } } } }),
@@ -221,7 +224,7 @@ router.get('/agent/insights', async (req, res, next) => {
       prisma.wallet.findMany({ where: { userId: req.userId }, select: { balance: true, currency: true } }),
       prisma.debt.findMany({ where: { userId: req.userId, type: 'payable', status: { in: ['open', 'overdue'] } }, select: { principal: true, paidAmount: true, dueAt: true } })
     ]);
-    const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
+    const vnd = allocatedRows(transactions).filter((item) => (item.wallet?.currency || 'VND') === 'VND');
     const insights = [];
     for (const budget of budgets) {
       const spent = vnd.filter((item) => item.type === 'expense' && item.categoryId === budget.categoryId
@@ -298,7 +301,7 @@ router.get('/agent/insights', async (req, res, next) => {
       generatedAt: now, currency: 'VND', currentBalanceVnd: Math.round(currentBalanceVnd),
       outstandingPayableDebt: Math.round(outstandingDebt),
       insights: insights.sort((a, b) => ({ critical: 0, warning: 1, review: 2 }[a.type] - ({ critical: 0, warning: 1, review: 2 }[b.type]))).slice(0, 20),
-      dataQuality: { transactionCount: vnd.length, truncated: transactions.length === 5000, historyDays: 90 },
+      dataQuality: { transactionCount: new Set(vnd.map(row => row.id)).size, truncated: transactions.length === 5000, historyDays: 90 },
       disclaimer: 'Đây là cảnh báo theo quy tắc dựa trên dữ liệu đã ghi nhận, không phải kết luận chắc chắn. Hãy kiểm tra giao dịch trước khi hành động.'
     });
   } catch (error) { next(error); }
@@ -470,7 +473,7 @@ router.get('/agent/savings-opportunities', async (req, res, next) => {
     const [transactions, budgets] = await Promise.all([
       prisma.transaction.findMany({
         where: { userId: req.userId, date: { gte: historyStart, lt: nextMonth } },
-        include: { category: { select: { name: true } }, wallet: { select: { currency: true } } },
+        include: { parts: withParts, category: { select: { name: true } }, wallet: { select: { currency: true } } },
         orderBy: { date: 'desc' }, take: 5000
       }),
       prisma.budget.findMany({
@@ -478,7 +481,7 @@ router.get('/agent/savings-opportunities', async (req, res, next) => {
         include: { category: { select: { name: true } } }
       })
     ]);
-    const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND' && item.type === 'expense');
+    const vnd = allocatedRows(transactions).filter((item) => (item.wallet?.currency || 'VND') === 'VND' && item.type === 'expense');
     const categories = new Map();
     for (const item of vnd) {
       const id = item.categoryId || 'uncategorized';
@@ -521,7 +524,7 @@ router.get('/agent/savings-opportunities', async (req, res, next) => {
       generatedAt: now, currency: 'VND', period: { elapsedDays, daysInMonth },
       summary: { unusualCategoryCount: unusual.length, categoriesAnalyzed: opportunities.length, estimatedMonthlySavingsIfCut10Percent: Math.round(potentialSavings) },
       unusualSpending: unusual, opportunities, recommendations,
-      dataQuality: { transactionCount: vnd.length, truncated: transactions.length === 5000, baselineMonths: 3 },
+      dataQuality: { transactionCount: new Set(vnd.map(row => row.id)).size, truncated: transactions.length === 5000, baselineMonths: 3 },
       disclaimer: 'Phân tích theo quy tắc từ giao dịch VND đã ghi nhận. Mức tiết kiệm là kịch bản giả định giảm 10% chi tiêu dự phóng, không phải khoản tiền chắc chắn tiết kiệm được. Hãy kiểm tra giao dịch và nhu cầu thiết yếu trước khi điều chỉnh.'
     });
   } catch (error) { next(error); }
@@ -659,7 +662,7 @@ router.get('/agent/monthly-budget-plan', async (req, res, next) => {
     const [transactions, categories, goals, existingBudgets] = await Promise.all([
       prisma.transaction.findMany({
         where: { userId: req.userId, date: { gte: historyStart, lt: monthStart } },
-        include: { category: { select: { id: true, name: true } }, wallet: { select: { currency: true } } },
+        include: { parts: withParts, category: { select: { id: true, name: true } }, wallet: { select: { currency: true } } },
         orderBy: { date: 'desc' }, take: 5000
       }),
       prisma.category.findMany({ where: { userId: req.userId, type: 'expense' }, select: { id: true, name: true } }),
@@ -672,7 +675,7 @@ router.get('/agent/monthly-budget-plan', async (req, res, next) => {
         select: { id: true, categoryId: true, amount: true }
       })
     ]);
-    const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
+    const vnd = allocatedRows(transactions).filter((item) => (item.wallet?.currency || 'VND') === 'VND');
     const monthlyIncome = vnd.filter((item) => item.type === 'income')
       .reduce((sum, item) => sum + Number(item.amount), 0) / 3;
     const monthlyExpense = vnd.filter((item) => item.type === 'expense')
@@ -720,7 +723,7 @@ router.get('/agent/monthly-budget-plan', async (req, res, next) => {
         usesIncomeBasedLimit: hasIncomeHistory
       },
       suggestions,
-      dataQuality: { transactionCount: vnd.length, completeMonths: 3, truncated: transactions.length === 5000 },
+      dataQuality: { transactionCount: new Set(vnd.map(row => row.id)).size, completeMonths: 3, truncated: transactions.length === 5000 },
       disclaimer: hasIncomeHistory
         ? 'Đề xuất phân bổ dựa trên trung bình 3 tháng hoàn chỉnh, thu nhập VND và khoản cần dành cho mục tiêu tiết kiệm. Đây là gợi ý, hãy điều chỉnh theo chi phí thiết yếu thực tế.'
         : 'Chưa có dữ liệu thu nhập VND đủ để đặt giới hạn theo khả năng chi trả. Đề xuất chỉ dựa trên lịch sử chi tiêu, không phải ngân sách an toàn đã xác nhận.'
@@ -838,7 +841,7 @@ router.get('/agent/weekly-plan', async (req, res, next) => {
     const [transactions, budgets, goals, debts] = await Promise.all([
       prisma.transaction.findMany({
         where: { userId: req.userId, date: { gte: historyStart, lt: weekEnd } },
-        include: { category: { select: { name: true } }, wallet: { select: { currency: true } } },
+        include: { parts: withParts, category: { select: { name: true } }, wallet: { select: { currency: true } } },
         orderBy: { date: 'asc' }, take: 5000
       }),
       prisma.budget.findMany({
@@ -854,7 +857,7 @@ router.get('/agent/weekly-plan', async (req, res, next) => {
         select: { counterparty: true, principal: true, paidAmount: true, dueAt: true }
       })
     ]);
-    const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
+    const vnd = allocatedRows(transactions).filter((item) => (item.wallet?.currency || 'VND') === 'VND');
     const currentMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const history = vnd.filter((item) => item.date >= historyStart && item.date < currentMonthStart);
     const monthlyExpense = history.filter((item) => item.type === 'expense')
@@ -936,7 +939,7 @@ router.get('/agent/weekly-plan', async (req, res, next) => {
         ...(dueDebt > 0 ? ['Dự trù ' + Math.round(dueDebt).toLocaleString('vi-VN') + ' VND cho khoản nợ đến hạn trong tuần.'] : []),
         ...(topCategories.length ? ['Theo dõi sát danh mục chi nhiều nhất: ' + topCategories[0].category + '.'] : [])
       ],
-      dataQuality: { transactionCount: vnd.length, truncated: transactions.length === 5000, historyDays: 90 },
+      dataQuality: { transactionCount: new Set(vnd.map(row => row.id)).size, truncated: transactions.length === 5000, historyDays: 90 },
       disclaimer: 'Kế hoạch tham khảo dựa trên trung bình chi tiêu 3 tháng và ngân sách đang hiệu lực. Không bao gồm khoản chưa ghi nhận; khoản tiết kiệm mục tiêu được ước tính theo thời hạn còn lại. Không tự động chuyển tiền hoặc tạo giao dịch.'
     });
   } catch (error) { next(error); }
@@ -951,7 +954,7 @@ router.get('/agent/financial-optimization', async (req, res, next) => {
     const [transactions, wallets, debts, goals, categories] = await Promise.all([
       prisma.transaction.findMany({
         where: { userId: req.userId, date: { gte: historyStart, lt: monthStart } },
-        include: { category: { select: { name: true } }, wallet: { select: { currency: true } } },
+        include: { parts: withParts, category: { select: { name: true } }, wallet: { select: { currency: true } } },
         orderBy: { date: 'desc' }, take: 5000
       }),
       prisma.wallet.findMany({ where: { userId: req.userId }, select: { balance: true, currency: true } }),
@@ -965,7 +968,7 @@ router.get('/agent/financial-optimization', async (req, res, next) => {
       }),
       prisma.category.findMany({ where: { userId: req.userId, type: 'expense' }, select: { id: true, name: true } })
     ]);
-    const vnd = transactions.filter((item) => (item.wallet?.currency || 'VND') === 'VND');
+    const vnd = allocatedRows(transactions).filter((item) => (item.wallet?.currency || 'VND') === 'VND');
     const monthly = new Map();
     for (let offset = 1; offset <= 3; offset += 1) {
       const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1));
@@ -1048,7 +1051,7 @@ router.get('/agent/financial-optimization', async (req, res, next) => {
         ...(payableDebt > 0 ? ['Đối chiếu lịch và lãi suất từng khoản nợ trước khi phân bổ trả nợ ngoài mức tối thiểu.'] : []),
         'Tên danh mục được dùng để ước lượng thiết yếu chỉ là gợi ý; hãy kiểm tra từng danh mục trước khi áp dụng ngân sách.'
       ],
-      dataQuality: { transactionCount: vnd.length, completeMonths: 3, truncated: transactions.length === 5000, currencyScope: 'VND only' },
+      dataQuality: { transactionCount: new Set(vnd.map(row => row.id)).size, completeMonths: 3, truncated: transactions.length === 5000, currencyScope: 'VND only' },
       disclaimer: 'Đây là kế hoạch phân bổ tham khảo từ 3 tháng hoàn chỉnh, không phải cam kết lợi nhuận hay tư vấn chuyên nghiệp. Không tự chuyển tiền, trả nợ hoặc đóng góp mục tiêu.'
     }));
   } catch (error) { next(error); }
@@ -1182,14 +1185,14 @@ router.get('/analysis', async (req, res, next) => {
     since.setUTCMonth(since.getUTCMonth() - 24);
     const transactions = await prisma.transaction.findMany({
       where: { userId: req.userId, type: 'expense', date: { gte: since } },
-      include: { category: true },
+      include: { category: true, parts: withParts },
       orderBy: { date: 'asc' },
       take: 20000
     });
     const monthly = new Map();
     const daily = new Map();
     const categoryTotals = new Map();
-    for (const transaction of transactions) {
+    for (const transaction of allocatedRows(transactions)) {
       const month = transaction.date.toISOString().slice(0, 7);
       const day = transaction.date.toISOString().slice(0, 10);
       const value = Number(transaction.amount);
@@ -1210,7 +1213,7 @@ router.get('/analysis', async (req, res, next) => {
     });
     const budgetWarnings = [];
     for (const budget of budgets) {
-      const spent = await prisma.transaction.aggregate({
+      const spent = await categorySum(prisma, {
         where: {
           userId: req.userId, categoryId: budget.categoryId, type: 'expense',
           date: { gte: budget.startDate, ...(budget.endDate ? { lte: budget.endDate } : {}) }
@@ -1252,7 +1255,7 @@ router.get('/budget-recommendations', async (req, res, next) => {
   try {
     const since = new Date();
     since.setUTCMonth(since.getUTCMonth() - 3);
-    const data = await prisma.transaction.groupBy({
+    const data = await categoryTotals(prisma, {
       by: ['categoryId'],
       where: { userId: req.userId, type: 'expense', date: { gte: since }, categoryId: { not: null } },
       _sum: { amount: true }
@@ -1285,13 +1288,13 @@ router.post('/report', async (req, res, next) => {
     const [income, expense, transactions] = await Promise.all([
       prisma.transaction.aggregate({ where: { ...where, type: 'income' }, _sum: { amount: true } }),
       prisma.transaction.aggregate({ where: { ...where, type: 'expense' }, _sum: { amount: true } }),
-      prisma.transaction.findMany({ where, include: { category: true }, orderBy: { date: 'desc' }, take: 100 })
+      prisma.transaction.findMany({ where, include: { category: true, parts: withParts }, orderBy: { date: 'desc' }, take: 100 })
     ]);
     const summary = {
       income: Number(income._sum.amount || 0),
       expense: Number(expense._sum.amount || 0),
       transactionCount: transactions.length,
-      categories: transactions.reduce((result, transaction) => {
+      categories: allocatedRows(transactions).reduce((result, transaction) => {
         const key = transaction.category?.name || 'Khác';
         result[key] = (result[key] || 0) + (transaction.type === 'expense' ? Number(transaction.amount) : 0);
         return result;

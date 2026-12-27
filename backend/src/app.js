@@ -1,3 +1,4 @@
+import moneyRoutes from './routes/money.routes.js';
 import ticketsRoutes from './routes/tickets.routes.js';
 import trashRoutes from './routes/trash.routes.js';
 import 'dotenv/config';
@@ -33,6 +34,7 @@ const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
 app.use(helmet());
 app.use(cors({
   credentials: true,
+  exposedHeaders: ['X-Total-Count', 'X-Page', 'X-Page-Size'],
   origin(origin, callback) {
     if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
     return callback(null, false);
@@ -65,6 +67,7 @@ const adminRateLimit = rateLimit({
   message: { message: 'Quá nhiều thao tác quản trị trong thời gian ngắn. Vui lòng thử lại sau.' }
 });
 app.use('/api/admin', authRequired, adminRequired, verifiedEmailRequired, adminRateLimit, adminRoutes);
+app.use('/api/money', authRequired, verifiedEmailRequired, moneyRoutes);
 app.use('/api/tickets', authRequired, verifiedEmailRequired, ticketsRoutes);
 app.use('/api/trash', authRequired, verifiedEmailRequired, trashRoutes);
 app.use('/api', authRequired, financeRoutes);

@@ -4,6 +4,8 @@ SafeSpend là ứng dụng quản lý tài chính cá nhân bằng tiếng Việ
 
 Xem [hướng dẫn 8 chức năng web và cách nâng cấp](docs/web-features.md) để cấu hình Google, nhập giao dịch bằng giọng nói hoặc sao kê, quản lý ví chung, chia tiền bằng QR, khôi phục giao dịch, ẩn số dư, gửi yêu cầu hỗ trợ và phân quyền.
 
+Xem [hướng dẫn giao dịch, trả góp, thẻ tín dụng và ngoại tệ](docs/finance-workspace.md) để cập nhật cơ sở dữ liệu và sử dụng các chức năng quản lý tài chính trên web.
+
 ## Cấu trúc
 
 ```text

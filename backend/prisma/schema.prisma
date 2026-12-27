@@ -75,6 +75,10 @@ enum DebtStatus {
 }
 
 model User {
+  templates             TransactionTemplate[]
+  creditCards           CreditCard[]
+  installments          InstallmentPlan[]
+  rates                 ExchangeRate[]
   googleSub             String?                 @unique
   deletedTransactions   DeletedTransaction[]
   tickets               Ticket[]
@@ -135,6 +139,7 @@ model Wallet {
 }
 
 model Category {
+  transactionParts TransactionPart[]
   id                    String                 @id @default(cuid())
   userId                String
   name                  String
@@ -154,6 +159,10 @@ model Category {
 }
 
 model Transaction {
+  parts        TransactionPart[]
+  edits        TransactionEdit[]
+  installmentPayment InstallmentPeriod?
+  cardPayment CardEntry?
   id           String                @id @default(cuid())
   userId       String
   walletId     String
@@ -639,4 +648,111 @@ model TicketMessage {
   createdAt DateTime @default(now())
 
   @@index([ticketId, createdAt])
+}
+
+model TransactionPart {
+  id            String      @id @default(cuid())
+  transactionId String
+  categoryId    String?
+  amount        Decimal     @db.Decimal(15, 2)
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  category      Category?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([transactionId])
+  @@index([categoryId])
+}
+
+model TransactionEdit {
+  id            String      @id @default(cuid())
+  transactionId String
+  before        Json
+  after         Json
+  createdAt     DateTime    @default(now())
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId, createdAt])
+}
+
+model TransactionTemplate {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String   @db.VarChar(80)
+  draft     Json
+  createdAt DateTime @default(now())
+
+  @@unique([userId, name])
+}
+
+model InstallmentPlan {
+  id            String              @id @default(cuid())
+  userId        String
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String              @db.VarChar(100)
+  principal     Decimal             @db.Decimal(15, 2)
+  totalInterest Decimal             @db.Decimal(15, 2)
+  periods       InstallmentPeriod[]
+  createdAt     DateTime            @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model InstallmentPeriod {
+  id            String          @id @default(cuid())
+  planId        String
+  plan          InstallmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  number        Int
+  dueAt         DateTime
+  principal     Decimal         @db.Decimal(15, 2)
+  interest      Decimal         @db.Decimal(15, 2)
+  paidAt        DateTime?
+  transactionId String?         @unique
+  transaction   Transaction?    @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@unique([planId, number])
+}
+
+model CreditCard {
+  id           String      @id @default(cuid())
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String      @db.VarChar(100)
+  creditLimit  Decimal     @db.Decimal(15, 2)
+  outstanding  Decimal     @default(0) @db.Decimal(15, 2)
+  statementDay Int
+  dueDay       Int
+  entries      CardEntry[]
+  createdAt    DateTime    @default(now())
+
+  @@index([userId, createdAt])
+}
+
+enum CardEntryKind {
+  charge
+  payment
+}
+
+model CardEntry {
+  id            String        @id @default(cuid())
+  cardId        String
+  card          CreditCard    @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  kind          CardEntryKind
+  amount        Decimal       @db.Decimal(15, 2)
+  note          String        @db.VarChar(200)
+  transactionId String?       @unique
+  transaction   Transaction?  @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  createdAt     DateTime      @default(now())
+
+  @@index([cardId, createdAt])
+}
+
+model ExchangeRate {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currency   String   @db.VarChar(3)
+  vndPerUnit Decimal  @db.Decimal(15, 4)
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, currency])
 }
