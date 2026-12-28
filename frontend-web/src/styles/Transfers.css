@@ -1,4 +1,33 @@
-/* Page-specific styles for Transfers. Keep selectors under .page-transfers to prevent leakage. */
-.page-transfers {
-  min-width: 0;
+.page-transfers, .transfer-form, .transfer-history { min-width: 0; overflow-wrap: anywhere; }
+.transfer-form { display: flex; flex-direction: column; gap: 18px; }
+.transfer-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 14px; }
+.transfer-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.transfer-field { min-width: 0; display: flex; flex-direction: column; gap: 7px; font-size: 14px; font-weight: 600; color: inherit; }
+.transfer-field .input { min-width: 0; max-width: 100%; font-weight: 400; text-overflow: ellipsis; }
+.transfer-field small { font-size: 12px; font-weight: 400; color: #64748b; overflow-wrap: anywhere; }
+.transfer-field small strong { color: inherit; font-weight: 700; }
+.transfer-direction { margin-top: 38px; color: #64748b; }
+.transfer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; }
+.transfer-alert { padding: 12px; border-radius: 10px; font-size: 13px; background: #fef2f2; color: #991b1b; }
+.transfer-hint { display: flex; align-items: flex-start; gap: 9px; padding: 12px; border-radius: 10px; background: #f0fdfa; color: #115e59; font-size: 13px; line-height: 1.5; }
+.transfer-hint svg { flex: none; margin-top: 2px; }
+.transfer-history-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 0; font-size: 14px; }
+.transfer-history-row > div:first-child { flex: 1 1 200px; }
+.transfer-history-action { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 12px; max-width: 100%; }
+html[data-theme="dark"] .transfer-field small { color: #a5b4c8; }
+html[data-theme="dark"] .transfer-hint { background: #123d38; color: #a7f3d0; }
+html[data-theme="dark"] .transfer-alert { background: #45232d; color: #fecaca; }
+@media (max-width: 620px) {
+  .transfer-fields, .transfer-details { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .transfer-direction { display: none; }
+  .transfer-actions > .btn-primary { flex: 1 1 auto; }
+  .transfer-history-action { width: 100%; justify-content: space-between; }
 }
+.transfer-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.transfer-tabs button { flex: 0 1 auto; min-height: 42px; padding: 10px 16px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 14px; font-weight: 600; color: inherit; }
+.transfer-tabs button[aria-pressed="true"] { color: white; background: #047857; border-color: #047857; }
+.bank-transfer-form { min-width: 0; overflow-wrap: anywhere; }
+.transfer-recipient-row { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.transfer-recipient-row input { flex: 1 1 140px; min-width: 0; }
+.transfer-recipient-row button { flex: 0 0 auto; }
+html[data-theme="dark"] .transfer-tabs button { border-color: #475569; }
