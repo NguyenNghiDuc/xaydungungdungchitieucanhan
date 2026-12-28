@@ -166,9 +166,10 @@ export default function Admin() {
           <button aria-label="Mở menu quản trị" className="admin-mobile-menu" onClick={() => setOpen(true)}>
             <Menu />
           </button>
-          <Link className="flex shrink-0 items-center gap-1.5 font-semibold text-emerald-700" to="/dashboard">
-            <ArrowLeft size={16} /> Về SafeSpend
-          </Link>
+          <div className="admin-back-links">
+            {pathname.replace(/\/+$/, '') !== '/admin' && <Link className="admin-back-link" to="/admin"><ArrowLeft size={16}/>Quay lại</Link>}
+            <Link className="admin-back-link" to="/dashboard">Về SafeSpend</Link>
+          </div>
           <b className="truncate">{user?.name || user?.email}</b>
         </header>
         <div className="admin-content">
