@@ -88,6 +88,12 @@ enum DebtStatus {
 }
 
 model User {
+  totpEnabled           Boolean                 @default(false)
+  authenticator         TotpAuthenticator?
+  passkeys              Passkey[]
+  securityChallenges    SecurityChallenge[]
+  securityStepCodes     SecurityStepCode[]
+  webPushSubscriptions  WebPushSubscription[]
   reconciliations       WalletReconciliation[]
   monthlySummaries      MonthlySummary[]
   investments           InvestmentHolding[]
@@ -239,6 +245,7 @@ model Budget {
 }
 
 model AuthSession {
+  webPushSubscriptions WebPushSubscription[]
   id               String    @id @default(cuid())
   userId           String
   refreshTokenHash String    @unique
@@ -518,6 +525,7 @@ model AiMessage {
 }
 
 model UserSettings {
+  onboardingDismissedAt DateTime?
   id                      String   @id @default(cuid())
   userId                  String   @unique
   theme                   String   @default("light")
@@ -946,4 +954,79 @@ model LongTermPlan {
   user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, targetMonth])
+}
+
+model TotpAuthenticator {
+  userId         String   @id
+  secretCipher   String   @db.VarChar(255)
+  setupExpiresAt DateTime?
+  setupSessionId String?
+  setupAttempts  Int      @default(0)
+  enabledAt      DateTime?
+  lastStep       Int      @default(-1)
+  recoveryHashes Json
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SecurityStepCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  expiresAt DateTime
+  usedAt    DateTime?
+  attempts  Int       @default(0)
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
+model SecurityChallenge {
+  id          String    @id @default(cuid())
+  userId      String?
+  sessionId   String?
+  purpose     String    @db.VarChar(40)
+  challenge   String    @db.VarChar(255)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  attempts    Int       @default(0)
+  createdAt   DateTime  @default(now())
+  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, expiresAt])
+  @@index([expiresAt])
+}
+
+model Passkey {
+  id            String   @id @default(cuid())
+  userId        String
+  credentialId  String   @unique @db.VarChar(700)
+  publicKey     Bytes    @db.Blob
+  counter       BigInt   @default(0)
+  transports    Json
+  name          String   @db.VarChar(80)
+  createdAt     DateTime @default(now())
+  lastUsedAt    DateTime?
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model WebPushSubscription {
+  id           String      @id @default(cuid())
+  endpointHash String      @unique @db.Char(64)
+  endpoint     String      @db.VarChar(2048)
+  p256dh       String      @db.VarChar(128)
+  auth         String      @db.VarChar(64)
+  userId       String
+  sessionId    String
+  checkedAt    DateTime    @default(now())
+  createdAt    DateTime    @default(now())
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session      AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@index([checkedAt])
 }

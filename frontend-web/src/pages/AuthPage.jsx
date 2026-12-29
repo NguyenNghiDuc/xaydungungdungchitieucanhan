@@ -1,8 +1,9 @@
 import { useSite } from '../contexts/Site';
 import GoogleButton from '../components/GoogleButton';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { browserSupportsWebAuthn } from '@simplewebauthn/browser';
 import { Navigate } from 'react-router-dom';
-import { ArrowRight, Eye, EyeOff, ShieldCheck, WalletCards, Sparkles, LockKeyhole, Mail, UserRound } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, ShieldCheck, WalletCards, Sparkles, LockKeyhole, Mail, UserRound, Fingerprint } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { OtpInput, ResendButton } from '../components/OtpInput';
@@ -12,14 +13,20 @@ export default function AuthPage() {
   const { site } = useSite();
   const [mode, setMode] = useState('login');
   const [challengeToken, setChallengeToken] = useState('');
+  const [factorMethod,setFactorMethod]=useState('email');
+  const [recovery,setRecovery]=useState(false);
+  const [passkeys,setPasskeys]=useState(false);
+  useEffect(()=>{api.get('/auth/passkeys/available').then(({data})=>setPasskeys(data.enabled&&browserSupportsWebAuthn())).catch(()=>{});},[]);
   const [form, setForm] = useState({ name: '', email: '', password: '', code: '' });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState('');
-  const { user, login, googleLogin, verifyTwoFactorLogin, register } = useAuth();
+  const { user, login, googleLogin, passkeyLogin, verifyTwoFactorLogin, register } = useAuth();
 
+  const startFactor=result=>{setChallengeToken(result.challengeToken);setFactorMethod(result.method||'email');setRecovery(false);setForm(current=>({...current,password:'',code:''}));setShowPassword(false);setMode('twoFactor');};
+  const loginWithPasskey=async()=>{if(busy)return;setBusy(true);setError('');setNotice('');try{const result=await passkeyLogin();if(result.requiresTwoFactor)startFactor(result);}catch(err){setError(err.response?.data?.message||'Không đăng nhập được bằng Passkey. Bạn có thể dùng mật khẩu.');}finally{setBusy(false);}};
   if (user) return <Navigate to={user.emailVerifiedAt ? '/dashboard' : '/verify-email'} replace />;
 
   const changeMode = (next) => {
@@ -67,10 +74,7 @@ export default function AuthPage() {
       if (mode === 'login') {
         const result = await login(form.email, form.password);
         if (result?.requiresTwoFactor) {
-          setChallengeToken(result.challengeToken);
-          setForm(current => ({ ...current, password: '', code: '' }));
-          setShowPassword(false);
-          setMode('twoFactor');
+          startFactor(result);
         }
       } else if (mode === 'twoFactor') {
         await verifyTwoFactorLogin(challengeToken, form.code);
@@ -110,7 +114,7 @@ export default function AuthPage() {
     register: 'Bắt đầu xây dựng thói quen tài chính tốt hơn.',
     forgot: 'Nhập email đã đăng ký để nhận mã khôi phục.',
     reset: 'Mã khôi phục có hiệu lực trong 10 phút.',
-    twoFactor: `Nhập mã gửi đến ${form.email || 'email của bạn'}. Mã có hiệu lực trong 10 phút.`
+    twoFactor: factorMethod==='totp'?'Nhập mã 6 số từ Authenticator hoặc mã khôi phục đã lưu.':`Nhập mã gửi đến ${form.email || 'email của bạn'}. Mã có hiệu lực trong 10 phút.`
   }[mode];
 
   const fieldClass = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10';
@@ -163,7 +167,7 @@ export default function AuthPage() {
             {mode === 'register' && <div><label className="mb-2 block text-sm font-semibold text-slate-700">Họ và tên</label><div className="relative"><UserRound className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18}/><input className={`${fieldClass} pl-11`} autoComplete="name" aria-label="Họ và tên" minLength={2} maxLength={100} placeholder="Nguyễn Văn A" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></div></div>}
             {mode !== 'twoFactor' && <div><label className="mb-2 block text-sm font-semibold text-slate-700">Email</label><div className="relative"><Mail className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18}/><input className={`${fieldClass} pl-11`} type="email" aria-label="Email" readOnly={mode === 'reset'} autoComplete="email" placeholder="you@example.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></div></div>}
             {['reset', 'twoFactor'].includes(mode) && (
-              <OtpInput disabled={busy} value={form.code} onChange={code => setForm({ ...form, code })} />
+              mode==='twoFactor'&&factorMethod==='totp'&&recovery ? <label className="block text-sm font-semibold">Mã khôi phục 16 ký tự<input className={fieldClass+' mt-2'} autoComplete="one-time-code" required maxLength={16} pattern="[A-Fa-f0-9]{16}" value={form.code} onChange={e=>setForm({...form,code:e.target.value.replace(/[^a-fA-F0-9]/g,'')})}/></label> : <OtpInput disabled={busy} value={form.code} onChange={code => setForm({ ...form, code })} />
             )}
             {isPasswordMode && <div><div className="mb-2 flex items-center justify-between"><label className="text-sm font-semibold text-slate-700">{mode === 'reset' ? 'Mật khẩu mới' : 'Mật khẩu'}</label>{mode === 'login' && <button type="button" onClick={() => changeMode('forgot')} className="text-xs font-semibold text-emerald-700 hover:text-emerald-900">Quên mật khẩu?</button>}</div><div className="relative"><input className={`${fieldClass} pr-12`} aria-label={mode === 'reset' ? 'Mật khẩu mới' : 'Mật khẩu'} type={showPassword ? 'text' : 'password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? 1 : 8} maxLength={128} placeholder="••••••••" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required/><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700">{showPassword ? <EyeOff size={18}/> : <Eye size={18}/>}</button></div>{mode !== 'login' && <p className="mt-2 text-xs text-slate-400">Mật khẩu cần có ít nhất 8 ký tự.</p>}</div>}
             {['register', 'reset'].includes(mode) && (
@@ -178,10 +182,12 @@ export default function AuthPage() {
             {notice && <p role="status" className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800">{notice}</p>}
             {error && <p role="alert" className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-700">{error}</p>}
             <button disabled={busy} className="group flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-3.5 text-sm font-bold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-800 hover:shadow-xl disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60">{busy ? 'Đang xử lý…' : ({ login: 'Đăng nhập', register: 'Tạo tài khoản', forgot: 'Gửi mã khôi phục', reset: 'Lưu mật khẩu mới', twoFactor: 'Xác minh và tiếp tục' }[mode])}<ArrowRight size={17} className="transition-transform group-hover:translate-x-1"/></button>
-            {['reset', 'twoFactor'].includes(mode) && (
+            {(mode==='reset'||(mode==='twoFactor'&&factorMethod==='email')) && (
               <div className="flex justify-center"><ResendButton onSend={resend} disabled={busy} /></div>
             )}
           </form>
+          {mode==='twoFactor'&&factorMethod==='totp'&&<button type="button" className="btn-secondary w-full mt-3" disabled={busy} onClick={()=>{setRecovery(!recovery);setForm({...form,code:''});}}>{recovery?'Nhập mã Authenticator':'Dùng mã khôi phục'}</button>}
+          {mode==='login'&&passkeys&&<button type="button" className="btn-secondary w-full mt-3" disabled={busy} onClick={loginWithPasskey}><Fingerprint size={19}/>Đăng nhập bằng Passkey</button>}
           {['login', 'register'].includes(mode) && <GoogleButton onCredential={async credential => {
             if (busy) return;
             setBusy(true);
@@ -190,9 +196,7 @@ export default function AuthPage() {
             try {
               const result = await googleLogin(credential);
               if (result.requiresTwoFactor) {
-                setChallengeToken(result.challengeToken);
-                setForm({ name: '', email: '', password: '', code: '' });
-                setMode('twoFactor');
+                startFactor(result);
               }
             } finally { setBusy(false); }
           }} />}

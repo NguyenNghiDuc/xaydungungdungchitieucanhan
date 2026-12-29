@@ -1,3 +1,4 @@
+import GlobalSearch from '../components/GlobalSearch';
 import { Maintenance, Unavailable, useSite } from '../contexts/Site';
 import { OfflineStatus } from '../pages/Offline';
 import { PrivacyProvider, PrivacyToggle } from '../contexts/Privacy';
@@ -62,6 +63,8 @@ const navigationGroups = [
     ],
   },
 ];
+
+const searchPages=navigationGroups.flatMap(group=>group.items.map(([path,_icon,title])=>({path,title})) );
 
 function SidebarLink({ to, Icon, label, collapsed, onNavigate }) {
   return (
@@ -160,9 +163,10 @@ export default function AppLayout() {
         <header className="sticky top-0 z-30 flex h-[66px] items-center justify-between border-b border-slate-200/70 bg-white/90 px-4 backdrop-blur-xl md:px-7 lg:hidden">
           <button onClick={() => setMobileOpen(true)} aria-label="Mở menu" className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-700"><Menu size={20} /></button>
           <button onClick={() => navigate('/dashboard')} className="font-extrabold tracking-tight text-emerald-900">SafeSpend</button>
-          <PrivacyToggle compact />
+          <div className="flex items-center gap-1"><GlobalSearch pages={searchPages} compact/><PrivacyToggle compact /></div>
         </header>
         <main className="min-w-0 p-4 md:p-7 xl:p-9"><div className="mx-auto w-full max-w-[1600px]">
+          <div className="hidden lg:block mb-4 max-w-sm"><GlobalSearch pages={searchPages}/></div>
           {site.maintenance && <Link to="/admin/controls" className="mb-4 block rounded-xl bg-amber-100 p-3 text-sm font-semibold text-amber-900">Đang bảo trì · Quản lý chế độ bảo trì</Link>}
           {enabled('/offline') && <OfflineStatus userId={user.id} />}
           {enabled(pathname) ? <Outlet /> : <Unavailable />}

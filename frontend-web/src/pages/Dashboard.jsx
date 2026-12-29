@@ -1,3 +1,4 @@
+import Onboarding from '../components/Onboarding';
 import { usePrivateMoney } from '../contexts/Privacy';
 import { useEffect, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, WalletCards, Plus, TrendingUp, AlertTriangle, CalendarDays, Clock3, RefreshCw, Sparkles, SlidersHorizontal } from 'lucide-react';
@@ -86,6 +87,7 @@ export default function Dashboard() {
       {layoutResource.error && <p role="alert" className="text-sm text-rose-600">Chưa tải được bố cục đã lưu. <button className="underline" onClick={layoutResource.refresh}>Thử lại</button></p>}
       <div className="grid gap-4 md:grid-cols-3">{cards.map(([title, value, Icon, color]) => <div className="card" key={title}><div className="flex items-center justify-between"><p className="text-sm font-medium text-slate-500">{title}</p><div className={`grid h-10 w-10 place-items-center rounded-xl ${color === 'emerald' ? 'bg-emerald-50 text-emerald-600' : color === 'blue' ? 'bg-blue-50 text-blue-600' : 'bg-rose-50 text-rose-600'}`}><Icon size={20}/></div></div><p className="mt-4 text-2xl font-extrabold tracking-tight text-slate-900">{money(value)}</p><p className="mt-1 text-xs text-slate-400">Theo dữ liệu VND đã ghi nhận</p></div>)}</div>
       {(data.walletBalancesByCurrency || []).some((item) => item.currency !== 'VND') && <section className="card"><h2 className="text-sm font-semibold text-slate-700">Số dư ví ngoại tệ</h2><p className="mt-1 text-xs text-slate-500">Được hiển thị riêng, chưa quy đổi sang VND và không cộng vào tổng số dư.</p><div className="mt-3 flex flex-wrap gap-3">{data.walletBalancesByCurrency.filter((item) => item.currency !== 'VND').map((item) => <div key={item.currency} className="rounded-xl bg-slate-50 px-4 py-3"><p className="text-xs text-slate-500">{item.currency}</p><b>{money(item.balance, item.currency)}</b></div>)}</div></section>}
+      <Onboarding/>
       <div className="dashboard-widget-grid">
         {visibleWidgets.map((key, index) => <div data-widget={key} key={key} className={'min-w-0 ' + (isChart(key) && (isChart(visibleWidgets[index-1]) || isChart(visibleWidgets[index+1])) ? '' : 'dashboard-widget-full')}>{widgets[key]}</div>)}
       </div>

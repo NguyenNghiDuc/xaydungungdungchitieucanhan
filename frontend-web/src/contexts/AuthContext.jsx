@@ -1,3 +1,4 @@
+import { startAuthentication } from '@simplewebauthn/browser';
 import { ColdCapture } from '../pages/Offline';
 import { snapshot } from '../services/offline';
 import { createContext, useContext, useEffect, useState } from 'react';
@@ -44,6 +45,11 @@ export function AuthProvider({ children }) {
     }
     return data;
   };
+  const passkeyLogin = async () => {
+    const {data} = await api.post('/auth/passkeys/options', {});
+    const response = await startAuthentication({optionsJSON:data.options});
+    return authenticate('/auth/passkeys/verify', {id:data.id,response});
+  };
   const googleLogin = credential => authenticate('/auth/google', { credential });
   const login = (email, password) => authenticate('/auth/login', { email, password });
   const verifyTwoFactorLogin = (challengeToken, code) => authenticate('/auth/login/2fa/verify', { challengeToken, code });
@@ -54,7 +60,10 @@ export function AuthProvider({ children }) {
       if (error.response?.status !== 401) {
         window.alert('Đã đăng xuất trên trình duyệt này. Chưa thể xác nhận thu hồi phiên trên máy chủ.');
       }
-    } finally { endSession(); }
+    } finally {
+      try { const reg = await navigator.serviceWorker?.getRegistration('/'); const sub = await reg?.pushManager?.getSubscription(); await sub?.unsubscribe(); } catch {}
+      endSession();
+    }
   };
   const updateUser = updated => setUser(current => current && ({ ...current, ...updated }));
 
@@ -67,6 +76,6 @@ export function AuthProvider({ children }) {
     </main>
   );
   if (loading) return <div role="status" className="grid min-h-screen place-items-center">Đang tải...</div>;
-  return <AuthContext.Provider value={{ user, loading, login, googleLogin, verifyTwoFactorLogin, register, logout, updateUser }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, login, googleLogin, passkeyLogin, verifyTwoFactorLogin, register, logout, updateUser }}>{children}</AuthContext.Provider>;
 }
 export const useAuth = () => useContext(AuthContext);

@@ -5,7 +5,7 @@ import { prisma } from '../config/prisma.js';
 const modules = [
   ['wallets', 'Quản lý ví', ['/wallets'], []],
   ['categories', 'Quản lý danh mục', ['/categories'], []],
-  ['notifications', 'Hộp thông báo', ['/notifications'], ['/notifications']],
+  ['notifications', 'Hộp thông báo', ['/notifications'], ['/notifications', '/web-push']],
   [
     'transactions',
     'Giao dịch và hóa đơn',

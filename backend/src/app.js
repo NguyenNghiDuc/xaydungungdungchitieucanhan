@@ -1,3 +1,4 @@
+import experiencePartFiveRoutes from './routes/experience-part-five.routes.js';
 import { publicSite, siteAccess } from './services/site.js';
 import advancedRoutes from './routes/advanced.routes.js';
 import moneyRoutes from './routes/money.routes.js';
@@ -79,6 +80,7 @@ app.use('/api/money', verifiedEmailRequired, moneyRoutes);
 app.use('/api/tickets', verifiedEmailRequired, ticketsRoutes);
 app.use('/api/trash', verifiedEmailRequired, trashRoutes);
 app.use('/api', financePartFourRoutes);
+app.use('/api', experiencePartFiveRoutes);
 app.use('/api', financeRoutes);
 app.use('/api', workspaceRoutes);
 app.use('/api/payments', paymentRoutes);
