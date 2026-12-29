@@ -11,7 +11,7 @@ import {
   ChevronRight,
   X, Tag
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { api } from '../services/api';
 import TransactionTools from '../components/TransactionTools';
 import TransactionLabels from '../components/TransactionLabels';
@@ -35,8 +35,8 @@ const blank = {
 const date = (value) => new Date(value).toLocaleDateString('vi-VN');
 const label = (type) => (type === 'expense' ? 'Chi' : 'Thu');
 
-function Filters({ wallets, categories, labels, onChange }) {
-  const [values, setValues] = useState(blank);
+function Filters({ wallets, categories, labels, onChange, initialSearch='' }) {
+  const [values, setValues] = useState({...blank,search:initialSearch});
   const previous = useRef(blank);
   const [expanded, setExpanded] = useState(false);
   const change = (key, value) => setValues((prev) => ({ ...prev, [key]: value }));
@@ -248,11 +248,13 @@ function HistoryDialog({ row, onClose }) {
 }
 
 export default function Transactions() {
+  const location=useLocation();
+  const initialSearch=(new URLSearchParams(location.search).get('search')||'').slice(0,100);
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [wallets, setWallets] = useState([]);
   const [templates, setTemplates] = useState([]);
-  const [query, setQuery] = useState({ page: 1, limit: 20 });
+  const [query, setQuery] = useState({ page: 1, limit: 20, ...(initialSearch&&{search:initialSearch}) });
   const [total, setTotal] = useState(0);
   const [editor, setEditor] = useState(null);
   const [history, setHistory] = useState(null);
@@ -405,7 +407,7 @@ export default function Transactions() {
         </section>
       )}
       <section className="card mt-5 min-w-0">
-        <Filters wallets={wallets} categories={categories} labels={labels.value || []} onChange={filter} />
+        <Filters key={location.search} initialSearch={initialSearch} wallets={wallets} categories={categories} labels={labels.value || []} onChange={filter} />
         {labels.error && <p className="mt-2 text-sm text-rose-600">{labels.error} <button className="underline" onClick={labels.refresh}>Tải lại thẻ</button></p>}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
           <span aria-live="polite">{loading ? 'Đang tải…' : total + ' giao dịch'}</span>

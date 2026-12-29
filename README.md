@@ -14,6 +14,8 @@ Xem [hướng dẫn quản trị phần 3](docs/web-part-three.md) để phân c
 
 Xem [chức năng tài chính nâng cao phần 4](docs/web-part-four.md) để đối soát ví, gắn nhãn giao dịch, lưu báo cáo tháng, tùy chỉnh tổng quan, theo dõi đầu tư và lập kế hoạch dài hạn.
 
+Xem [bảo mật và trải nghiệm phần 5](docs/web-part-five.md) để cấu hình Authenticator, Passkey, thông báo nền, tải dữ liệu, tìm kiếm và hướng dẫn bắt đầu.
+
 ## Cấu trúc
 
 ```text

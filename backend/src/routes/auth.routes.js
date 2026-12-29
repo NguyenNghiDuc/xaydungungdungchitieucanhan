@@ -1,3 +1,5 @@
+import { securityPartFiveRoutes } from './security-part-five.routes.js';
+import { consumeTotpLogin, factorCodeSchema } from '../services/authenticator.js';
 import { googleEnabled, issueNonce, verifyGoogle } from '../services/google.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
@@ -32,7 +34,7 @@ const avatarUpload = multer({
 });
 
 const refreshHash = (token) => crypto.createHash('sha256').update(token).digest('hex');
-const userShape = (user) => ({ googleLinked: Boolean(user.googleSub), id: user.id, name: user.name, email: user.email, avatar: user.avatar, phoneNumber: user.phoneNumber, role: user.role, emailVerifiedAt: user.emailVerifiedAt, twoFactorEnabled: Boolean(user.twoFactorEnabled) });
+const userShape = (user) => ({ googleLinked: Boolean(user.googleSub), id: user.id, name: user.name, email: user.email, avatar: user.avatar, phoneNumber: user.phoneNumber, role: user.role, emailVerifiedAt: user.emailVerifiedAt, twoFactorEnabled: Boolean(user.twoFactorEnabled), totpEnabled: Boolean(user.totpEnabled) });
 
 function createAccessToken(user, sessionId) {
   return jwt.sign({ sub: user.id, sid: sessionId }, process.env.JWT_SECRET, {
@@ -126,6 +128,15 @@ function createAccount(fields) {
 
 async function finishLogin(user, req, res, next) {
   if (user.status !== 'active') return res.status(403).json({ message: 'Tài khoản đã bị khóa' });
+  if (user.totpEnabled) {
+    const record = await prisma.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT id FROM User WHERE id = ${user.id} FOR UPDATE`;
+      await tx.securityChallenge.updateMany({where:{userId:user.id,purpose:'totp-login',usedAt:null},data:{usedAt:new Date()}});
+      return tx.securityChallenge.create({data:{userId:user.id,purpose:'totp-login',challenge:crypto.randomBytes(32).toString('base64url'),expiresAt:new Date(Date.now()+10*60000)}});
+    });
+    const challengeToken = jwt.sign({sub:user.id,purpose:'totp_login',jti:record.id},process.env.JWT_SECRET,{expiresIn:'10m',algorithm:'HS256'});
+    return res.json({requiresTwoFactor:true,method:'totp',challengeToken,message:'Nhập mã từ ứng dụng Authenticator hoặc mã khôi phục.'});
+  }
   if (user.twoFactorEnabled) {
     return sendLimit(req, res, error => {
       if (error) return next(error);
@@ -134,6 +145,8 @@ async function finishLogin(user, req, res, next) {
   }
   sendSession(req, res, await createSession(user, req, { detectNewDevice: true }));
 }
+
+router.use(securityPartFiveRoutes(finishLogin));
 
 router.post('/google/nonce', googleEnabled, issueNonce);
 router.post('/google/link', googleEnabled, authRequired, verifiedEmailRequired, loginLimit, verifyGoogle, async (req, res, next) => {
@@ -206,7 +219,7 @@ async function challengeUser(challengeToken) {
   catch { return null; }
   if (payload.purpose !== 'two_factor_login' || typeof payload.sub !== 'string' || typeof payload.jti !== 'string') return null;
   const user = await prisma.user.findUnique({ where: { id: payload.sub } });
-  if (user?.status !== 'active' || !user.twoFactorEnabled) return null;
+  if (user?.status !== 'active' || !user.twoFactorEnabled || user.totpEnabled) return null;
   return { user, id: payload.jti };
 }
 
@@ -262,8 +275,17 @@ router.post('/login/2fa/verify', verifyLimit, async (req, res, next) => {
   try {
     const { challengeToken, code } = z.object({
       challengeToken: z.string().min(20),
-      code: z.string().regex(/^\d{6}$/)
+      code: factorCodeSchema
     }).strict().parse(req.body);
+    let payload;
+    try { payload = jwt.verify(challengeToken, process.env.JWT_SECRET, { algorithms: ['HS256'] }); } catch {}
+    if (payload?.purpose === 'totp_login' && typeof payload.sub === 'string' && typeof payload.jti === 'string') {
+      if (!await consumeTotpLogin(payload.jti,payload.sub,code)) return res.status(400).json({message:'Mã Authenticator hoặc mã khôi phục sai, hết hạn, đã dùng hoặc vượt quá số lần thử.'});
+      const user = await prisma.user.findUnique({where:{id:payload.sub}});
+      if (!user || user.status !== 'active' || !user.totpEnabled) return res.status(401).json({message:'Phiên xác thực đã thay đổi.'});
+      return sendSession(req,res,await createSession(user,req,{detectNewDevice:true}));
+    }
+    if (!/^\d{6}$/.test(code)) return res.status(400).json({message:'Mã email phải có 6 số.'});
     const challenge = await challengeUser(challengeToken);
     if (!challenge) return res.status(401).json({ message: 'Phiên xác thực đã hết hạn. Hãy đăng nhập lại.' });
     const { user, id } = challenge;
@@ -472,7 +494,7 @@ router.post('/sessions/revoke-others', authRequired, async (req, res, next) => {
 
 router.get('/me', authRequired, async (req, res, next) => {
   try {
-    const user = await prisma.user.findUnique({ where: { id: req.userId }, select: { id: true, name: true, email: true, avatar: true, phoneNumber: true, role: true, emailVerifiedAt: true, twoFactorEnabled: true, createdAt: true } });
+    const user = await prisma.user.findUnique({ where: { id: req.userId }, select: { id: true, name: true, email: true, avatar: true, phoneNumber: true, role: true, emailVerifiedAt: true, twoFactorEnabled: true, totpEnabled: true, createdAt: true } });
     res.json(serialize(user));
   } catch (error) { next(error); }
 });
@@ -587,6 +609,9 @@ router.post('/reset-password', verifyLimit, async (req, res, next) => {
     await prisma.$transaction([
       prisma.user.update({ where: { id: user.id }, data: { password } }),
       prisma.twoFactorCode.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } }),
+      prisma.securityStepCode.updateMany({where:{userId:user.id,usedAt:null},data:{usedAt:new Date()}}),
+      prisma.securityChallenge.updateMany({where:{userId:user.id,usedAt:null},data:{usedAt:new Date()}}),
+      prisma.totpAuthenticator.deleteMany({where:{userId:user.id,enabledAt:null}}),
       prisma.authSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
       prisma.auditLog.create({ data: {
         actorUserId: user.id, action: 'security.password_reset', targetType: 'user', targetId: user.id,
@@ -618,6 +643,9 @@ router.put('/password', authRequired, verifiedEmailRequired, async (req, res, ne
     const revoked = await prisma.$transaction(async (tx) => {
       await tx.user.update({ where: { id: user.id }, data: { password } });
       await tx.twoFactorCode.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
+      await tx.securityStepCode.updateMany({where:{userId:user.id,usedAt:null},data:{usedAt:new Date()}});
+      await tx.securityChallenge.updateMany({where:{userId:user.id,usedAt:null},data:{usedAt:new Date()}});
+      await tx.totpAuthenticator.deleteMany({where:{userId:user.id,enabledAt:null}});
       await tx.passwordResetCode.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } });
       const result = await tx.authSession.updateMany({
         where: { userId: user.id, id: { not: req.sessionId }, revokedAt: null },

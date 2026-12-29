@@ -370,3 +370,7 @@ API nghiệp vụ tạm tắt trả 403 với `FEATURE_DISABLED`. Khi bảo trì
 ## Phần 4: tài chính nâng cao
 
 Xem [danh sách endpoint, dữ liệu và quy tắc tính toán](web-part-four.md#api).
+
+## Phần 5: bảo mật và trải nghiệm
+
+Xem [cấu hình và API](web-part-five.md#api).

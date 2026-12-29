@@ -1,3 +1,4 @@
+import { runWebPush } from './services/web-push.js';
 import { runMonthlySummaries } from './services/finance-part-four.js';
 import { runAdvancedJobs } from './services/advanced.js';
 import app from './app.js';
@@ -24,10 +25,15 @@ const scheduleAdvanced = () => runAdvancedJobs().catch(error => console.error('A
 scheduleAdvanced();
 const scheduleReports = () => runMonthlySummaries().catch(error => console.warn('Monthly reports job failed', error.code || error.name));
 scheduleReports();
+const scheduleWebPush=()=>runWebPush().catch(error=>console.warn('Web Push job failed',error.code||error.name));
+scheduleWebPush();
 const scheduler = setInterval(async () => {
   scheduleAdvanced();
   scheduleReports();
+  scheduleWebPush();
   try {
+    await prisma.securityChallenge.deleteMany({where:{expiresAt:{lt:new Date()}}});
+    await prisma.securityStepCode.deleteMany({where:{expiresAt:{lt:new Date()}}});
     await prisma.deletedTransaction.deleteMany({ where: { expiresAt: { lte: new Date() } } });
     const recurringRuns = await runDueRecurringTransactions();
     const debtReminders = await runDebtReminders();

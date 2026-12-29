@@ -1,3 +1,7 @@
+import SecurityExperience from '../components/SecurityExperience';
+import WebPushSettings from '../components/WebPushSettings';
+import Onboarding from '../components/Onboarding';
+import { useSite } from '../contexts/Site';
 import GoogleButton from '../components/GoogleButton';
 import { useEffect, useState } from 'react';
 import { api, endSession } from '../services/api';
@@ -11,6 +15,7 @@ const initialSettings = {
 };
 
 export default function Settings() {
+  const {enabled}=useSite();
   const { user, updateUser, logout } = useAuth();
   const [profile, setProfile] = useState({ name: user?.name || '', phoneNumber: user?.phoneNumber || '' });
   const [settings, setSettings] = useState(initialSettings);
@@ -191,7 +196,7 @@ export default function Settings() {
       </section>
 
       <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
-        <div className="flex items-center justify-between gap-3"><div><h2 className="font-bold">Xác thực hai bước qua email</h2><p className="mt-1 text-xs text-slate-500">Khi bật, mỗi lần đăng nhập cần thêm mã OTP gửi tới email.</p></div><span className={user?.twoFactorEnabled ? 'rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700' : 'rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600'}>{user?.twoFactorEnabled ? 'Đang bật' : 'Đang tắt'}</span></div>
+        <div className="flex items-center justify-between gap-3"><div><h2 className="font-bold">Xác thực hai bước qua email</h2><p className="mt-1 text-xs text-slate-500">Khi bật, hệ thống yêu cầu OTP qua email nếu chưa sử dụng Authenticator.</p></div><span className={user?.twoFactorEnabled ? 'rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700' : 'rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600'}>{user?.twoFactorEnabled ? 'Đang bật' : 'Đang tắt'}</span></div>
         {!twoFactorAction ? (
           <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={event => {
             event.preventDefault();
@@ -222,6 +227,9 @@ export default function Settings() {
         )}
       </section>
 
+      <SecurityExperience/>
+      {enabled('/notifications')&&<WebPushSettings/>}
+      <Onboarding settings/>
       <section className="card mt-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
         <h2 className="font-bold">Đổi mật khẩu</h2>
         <form onSubmit={changePassword} className="mt-4 grid gap-3 sm:grid-cols-2">
