@@ -111,7 +111,7 @@ export default function Wallets() {
     <div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><p className="text-sm text-slate-500">Tài khoản của bạn</p><h1 className="mt-1 text-2xl font-bold">Ví tiền</h1></div>
-        <div className="flex flex-wrap gap-2">{transfersEnabled && <Link to="/transfers" className="btn-secondary"><ArrowLeftRight size={17}/>Chuyển tiền</Link>}<button onClick={() => { setEditingId(null); setForm(emptyForm); setOpen(true); }} className="btn-primary"><Plus size={18}/>Thêm ví</button></div>
+        <div className="flex flex-wrap gap-2">{enabled('/reconciliation') && <Link to="/reconciliation" className="btn-secondary">Đối soát ví</Link>}{transfersEnabled && <Link to="/transfers" className="btn-secondary"><ArrowLeftRight size={17}/>Chuyển tiền</Link>}<button onClick={() => { setEditingId(null); setForm(emptyForm); setOpen(true); }} className="btn-primary"><Plus size={18}/>Thêm ví</button></div>
       </div>
       {message && <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{message}</p>}
       <section className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-emerald-800 to-emerald-600 p-5 text-white shadow-lg shadow-emerald-900/10">

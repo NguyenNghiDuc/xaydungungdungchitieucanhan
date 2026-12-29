@@ -12,6 +12,8 @@ Xem [hướng dẫn phần 2 và cách nâng cấp](docs/web-part-two.md) để 
 
 Xem [hướng dẫn quản trị phần 3](docs/web-part-three.md) để phân công hỗ trợ, xem hoạt động theo ngày, gửi thông báo theo nhóm, bật tắt chức năng và quản lý bảo trì.
 
+Xem [chức năng tài chính nâng cao phần 4](docs/web-part-four.md) để đối soát ví, gắn nhãn giao dịch, lưu báo cáo tháng, tùy chỉnh tổng quan, theo dõi đầu tư và lập kế hoạch dài hạn.
+
 ## Cấu trúc
 
 ```text

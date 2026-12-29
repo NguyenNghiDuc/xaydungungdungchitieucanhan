@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../services/api';
+import MonthlySummaries from '../components/MonthlySummaries';
 import '../styles/Reports.css';
 
 const money = (value) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value || 0);
@@ -64,6 +65,7 @@ export default function Reports() {
   };
   return <div>
     <div><p className="text-sm text-slate-500">Tổng hợp tài chính từ dữ liệu tài khoản</p><h1 className="mt-1 text-2xl font-bold">Báo cáo</h1></div>
+    <MonthlySummaries/>
     <div className="card mt-5 flex flex-wrap items-end gap-3"><label className="text-sm">Từ ngày<input className="input mt-1" type="date" value={range.from} onChange={(event) => setRange({ ...range, from: event.target.value })}/></label><label className="text-sm">Đến ngày<input className="input mt-1" type="date" value={range.to} onChange={(event) => setRange({ ...range, to: event.target.value })}/></label><button onClick={load} className="btn-primary">Lọc dữ liệu</button><div className="ml-auto flex flex-wrap gap-2"><button disabled={busy} onClick={() => exportReport('csv')} className="btn-secondary"><Download size={16}/>CSV</button><button disabled={busy} onClick={() => exportReport('xlsx')} className="btn-secondary"><FileSpreadsheet size={16}/>Excel</button><button disabled={busy} onClick={() => exportReport('pdf')} className="btn-secondary"><FileText size={16}/>PDF</button></div></div>
     {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     {report && <>

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { labelSchema, monthWindow, vietnamMonth } from '../services/finance-part-four.js';
 import { checkMonthly, applyRule, fail } from '../services/advanced.js';
 import { categoryTotals, categorySum, partsSchema, validateParts, withDetails, snapshot } from '../services/transaction-parts.js';
 import { Router } from 'express';
@@ -45,14 +46,14 @@ function getBudgetRange(date, period) {
 
 router.get('/dashboard', async (req, res, next) => {
   try {
-    const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    const { start, end } = monthWindow(vietnamMonth());
+    const scope = { userId: req.userId, date: { gte: start, lt: end }, wallet: { currency: 'VND' } };
     const [wallets, income, expense, recent, categoryRows] = await Promise.all([
       prisma.wallet.findMany({ where: { userId: req.userId } }),
-      prisma.transaction.aggregate({ where: { userId: req.userId, type: 'income', date: { gte: start } }, _sum: { amount: true } }),
-      prisma.transaction.aggregate({ where: { userId: req.userId, type: 'expense', date: { gte: start } }, _sum: { amount: true } }),
+      prisma.transaction.aggregate({ where: { ...scope, type: 'income' }, _sum: { amount: true } }),
+      prisma.transaction.aggregate({ where: { ...scope, type: 'expense' }, _sum: { amount: true } }),
       prisma.transaction.findMany({ where: { userId: req.userId }, include: withDetails, orderBy: { date: 'desc' }, take: 8 }),
-      categoryTotals(prisma, { by: ['categoryId'], where: { userId: req.userId, type: 'expense', date: { gte: start } }, _sum: { amount: true } })
+      categoryTotals(prisma, { by: ['categoryId'], where: { ...scope, type: 'expense' }, _sum: { amount: true } })
     ]);
     const categories = await prisma.category.findMany({ where: { id: { in: categoryRows.map((row) => row.categoryId).filter(Boolean) }, userId: req.userId } });
     const categoryMap = new Map(categories.map((category) => [category.id, category]));
@@ -72,7 +73,7 @@ router.get('/dashboard', async (req, res, next) => {
         name: categoryMap.get(row.categoryId)?.name || 'Khác',
         color: categoryMap.get(row.categoryId)?.color || '#94a3b8',
         amount: Number(row._sum.amount || 0)
-      }))
+      })).sort((a, b) => b.amount - a.amount)
     }));
   } catch (error) { next(error); }
 });
@@ -176,6 +177,7 @@ router.get('/transactions', async (req, res, next) => {
       walletId: z.string().optional(),
       categoryId: z.string().optional(),
       search: z.string().trim().max(100).optional(),
+      label: labelSchema.optional(),
       from: z.string().datetime().optional(),
       to: z.string().datetime().optional(),
       minAmount: amountSchema.optional(),
@@ -197,7 +199,9 @@ router.get('/transactions', async (req, res, next) => {
     if (query.categoryId) where.AND = [{ OR: [
       { categoryId: query.categoryId }, { parts: { some: { categoryId: query.categoryId } } }
     ] }];
+    if (query.label) where.labels = { some: { name: query.label } };
     if (query.search) where.OR = [
+      { labels: { some: { name: { contains: query.search } } } },
       { note: { contains: query.search } }, { merchant: { contains: query.search } },
       { category: { name: { contains: query.search } } },
       { parts: { some: { category: { name: { contains: query.search } } } } }
@@ -214,7 +218,7 @@ router.get('/transactions', async (req, res, next) => {
     const [items, total] = await prisma.$transaction([
       prisma.transaction.findMany({
         where,
-        include: { ...withDetails, receipt: { select: { id: true, originalName: true } },
+        include: { ...withDetails, labels: { select: { name: true }, orderBy: { name: 'asc' } }, receipt: { select: { id: true, originalName: true } },
           installmentPayment: { select: { id: true } }, cardPayment: { select: { id: true } },
           _count: { select: { edits: true } } },
         orderBy: [{ [query.sort]: query.order }, { id: query.order }],
@@ -272,7 +276,7 @@ router.get('/transactions/:id', async (req, res, next) => {
   try {
     const transaction = await prisma.transaction.findFirst({
       where: { id: req.params.id, userId: req.userId },
-      include: { ...withDetails, receipt: true, recurring: true }
+      include: { ...withDetails, labels: { select: { name: true }, orderBy: { name: 'asc' } }, receipt: true, recurring: true }
     });
     if (!transaction) return res.status(404).json({ message: 'Giao dịch không tồn tại' });
     res.json(serialize(transaction));
@@ -530,7 +534,7 @@ router.delete('/transactions/:id', async (req, res, next) => {
     await prisma.$transaction(async (tx) => {
       const current = await tx.transaction.findFirst({
         where: { id: old.id, userId: req.userId },
-        include: { parts: true, edits: true, installmentPayment: true, cardPayment: true, receipt: { select: { id: true } }, recurringRun: { select: { id: true } }, debtPayment: { select: { id: true } }, goalContribution: { select: { id: true } } }
+        include: { labels: { select: { name: true } }, parts: true, edits: true, installmentPayment: true, cardPayment: true, receipt: { select: { id: true } }, recurringRun: { select: { id: true } }, debtPayment: { select: { id: true } }, goalContribution: { select: { id: true } } }
       });
       if (!current) throw Object.assign(new Error('Giao dịch không tồn tại'), { status: 404 });
       if (current.installmentPayment || current.cardPayment) {

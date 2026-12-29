@@ -24,6 +24,9 @@ import Calendar from './pages/Calendar';
 import Recurring from './pages/Recurring';
 import { Ledger, Converter } from './pages/Money';
 import Transfers from './pages/Transfers';
+import Reconciliation from './pages/Reconciliation';
+import Investments from './pages/Investments';
+import LongTermPlans from './pages/LongTermPlans';
 
 import Support from './pages/Support';
 import AdminReports from './pages/Admin/AdminReports';
@@ -57,6 +60,9 @@ export default function App() {
       <Route path="/currency" element={<Converter />} />
       <Route path="/debts" element={<Debts />} />
       <Route path="/assets" element={<Assets />} />
+      <Route path="/reconciliation" element={<Reconciliation />} />
+      <Route path="/investments" element={<Investments />} />
+      <Route path="/long-term-plans" element={<LongTermPlans />} />
       <Route path="/transfers" element={<Transfers />} />
       <Route path="/groups" element={<ExpenseGroups key="groups" />} />
       <Route path="/family" element={<ExpenseGroups key="family" family />} />
