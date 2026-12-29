@@ -9,11 +9,13 @@ import {
   SlidersHorizontal,
   ChevronLeft,
   ChevronRight,
-  X
+  X, Tag
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api } from '../services/api';
 import TransactionTools from '../components/TransactionTools';
+import TransactionLabels from '../components/TransactionLabels';
+import { useFinanceResource } from '../services/useFinanceResource';
 import TransactionEditor, { Dialog, money, errorMessage } from '../components/TransactionEditor';
 import '../styles/Transactions.css';
 
@@ -26,13 +28,14 @@ const blank = {
   walletId: '',
   type: '',
   categoryId: '',
+  label: '',
   sort: 'date',
   order: 'desc'
 };
 const date = (value) => new Date(value).toLocaleDateString('vi-VN');
 const label = (type) => (type === 'expense' ? 'Chi' : 'Thu');
 
-function Filters({ wallets, categories, onChange }) {
+function Filters({ wallets, categories, labels, onChange }) {
   const [values, setValues] = useState(blank);
   const previous = useRef(blank);
   const [expanded, setExpanded] = useState(false);
@@ -42,7 +45,7 @@ function Filters({ wallets, categories, onChange }) {
     (values.minAmount && values.maxAmount && Number(values.minAmount) > Number(values.maxAmount)) ||
     Number(values.minAmount) < 0 ||
     (values.maxAmount && Number(values.maxAmount) <= 0);
-  const count = ['from', 'to', 'walletId', 'type', 'categoryId', 'minAmount', 'maxAmount'].filter(
+  const count = ['from', 'to', 'walletId', 'type', 'categoryId', 'label', 'minAmount', 'maxAmount'].filter(
     (k) => values[k]
   ).length;
   useEffect(() => {
@@ -66,7 +69,7 @@ function Filters({ wallets, categories, onChange }) {
             type="search"
             maxLength={100}
             className="input pl-10"
-            placeholder="Tìm ghi chú, nơi giao dịch, danh mục…"
+            placeholder="Tìm ghi chú, nơi giao dịch, danh mục, thẻ…"
             aria-label="Tìm kiếm giao dịch"
             value={values.search}
             onChange={(e) => change('search', e.target.value)}
@@ -128,6 +131,13 @@ function Filters({ wallets, categories, onChange }) {
                     {c.name}
                   </option>
                 ))}
+            </select>
+          </label>
+          <label>
+            Thẻ giao dịch
+            <select className="input mt-1" value={values.label} onChange={e => change('label', e.target.value)}>
+              <option value="">Tất cả thẻ</option>
+              {[...new Set([...labels, ...(values.label ? [values.label] : [])])].map(name => <option key={name} value={name}>{name}</option>)}
             </select>
           </label>
           <label>
@@ -246,6 +256,8 @@ export default function Transactions() {
   const [total, setTotal] = useState(0);
   const [editor, setEditor] = useState(null);
   const [history, setHistory] = useState(null);
+  const [labelRow, setLabelRow] = useState(null);
+  const labels = useFinanceResource('/transactions/labels');
   const [favorite, setFavorite] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -254,6 +266,7 @@ export default function Transactions() {
   const [version, reload] = useState(0);
   const request = useRef(0);
   const refresh = useCallback(() => reload((n) => n + 1), []);
+  useEffect(() => { if (version > 0) labels.refresh(); }, [version]);
   useEffect(() => {
     window.addEventListener('safespend:synced', refresh);
     return () => window.removeEventListener('safespend:synced', refresh);
@@ -392,7 +405,8 @@ export default function Transactions() {
         </section>
       )}
       <section className="card mt-5 min-w-0">
-        <Filters wallets={wallets} categories={categories} onChange={filter} />
+        <Filters wallets={wallets} categories={categories} labels={labels.value || []} onChange={filter} />
+        {labels.error && <p className="mt-2 text-sm text-rose-600">{labels.error} <button className="underline" onClick={labels.refresh}>Tải lại thẻ</button></p>}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
           <span aria-live="polite">{loading ? 'Đang tải…' : total + ' giao dịch'}</span>
           <label>
@@ -422,6 +436,7 @@ export default function Transactions() {
                 <p className="mt-1 text-xs text-slate-500">
                   {t.wallet?.name} · {date(t.date)}
                 </p>
+                {!!t.labels?.length && <div className="flex flex-wrap gap-1 mt-2">{t.labels.map(({name}) => <span key={name} className="rounded-full bg-emerald-50 px-2 py-1 text-xs text-emerald-800 break-all">#{name}</span>)}</div>}
               </div>
               <div className="col-start-1 row-start-2 min-w-0 break-words text-xs text-slate-500 xl:col-start-auto xl:row-start-auto">
                 {t.parts.length
@@ -441,7 +456,8 @@ export default function Transactions() {
                 {t.type === 'income' ? '+' : '−'}
                 {money(t.amount, t.wallet.currency)}
               </b>
-              <div className="col-span-2 flex justify-end xl:col-span-1">
+              <div className="col-span-2 flex flex-wrap justify-end xl:col-span-1">
+                <button className="p-2 text-emerald-700" type="button" aria-label="Gắn thẻ giao dịch" title="Gắn thẻ giao dịch" onClick={() => setLabelRow(t)}><Tag size={17}/></button>
                 {t.cardPayment || t.installmentPayment ? (
                   <Link
                     className="p-2 text-xs font-semibold text-emerald-700"
@@ -544,6 +560,7 @@ export default function Transactions() {
           }}
         />
       )}
+      {labelRow && <TransactionLabels row={labelRow} available={labels.value || []} onClose={() => setLabelRow(null)} onSaved={() => { setLabelRow(null); setMessage('Đã lưu thẻ giao dịch.'); refresh(); }}/>}
       {history && <HistoryDialog row={history} onClose={() => setHistory(null)} />}
       {favorite && (
         <Dialog

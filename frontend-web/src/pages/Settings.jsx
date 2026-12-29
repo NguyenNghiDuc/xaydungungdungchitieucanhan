@@ -7,7 +7,7 @@ import '../styles/Settings.css';
 
 const initialSettings = {
   theme: 'light', language: 'vi', currency: 'VND', dateFormat: 'dd/MM/yyyy',
-  notificationPreferences: { budget: true, goal: true, debt: true, transaction: true, recurring: true, system: true, wallet: true, anomaly: true, weekly: true, daily: false }
+  notificationPreferences: { budget: true, goal: true, debt: true, transaction: true, recurring: true, system: true, wallet: true, anomaly: true, weekly: true, daily: false, monthlyReport: true }
 };
 
 export default function Settings() {
@@ -61,7 +61,7 @@ export default function Settings() {
     setSettings(value);
     applyTheme(value.theme);
   };
-  const saveSettings = async () => { setSavingSettings(true); await save(async () => { const { data } = await api.put('/settings', settings); setSettings((current) => ({ ...current, ...data })); applyTheme(data.theme || settings.theme); }, 'Đã lưu cài đặt'); setSavingSettings(false); };
+  const saveSettings = async () => { setSavingSettings(true); await save(async () => { const { data } = await api.put('/settings', Object.fromEntries(Object.keys(initialSettings).map(key => [key, settings[key]]))); setSettings((current) => ({ ...current, ...data })); applyTheme(data.theme || settings.theme); }, 'Đã lưu cài đặt'); setSavingSettings(false); };
   const updateProfile = async (event) => {
     event.preventDefault();
     if (profile.name.trim().length < 2) { setError('Họ tên phải có ít nhất 2 ký tự'); return; }
@@ -186,7 +186,7 @@ export default function Settings() {
           <label className="text-sm">Tiền tệ hiển thị<select className="input mt-1" value={settings.currency} onChange={(event) => changeSettings({ ...settings, currency: event.target.value })}>{['VND','USD','EUR','JPY'].map((currency) => <option key={currency}>{currency}</option>)}</select></label>
           <label className="text-sm">Định dạng ngày<select className="input mt-1" value={settings.dateFormat} onChange={(event) => changeSettings({ ...settings, dateFormat: event.target.value })}>{['dd/MM/yyyy','MM/dd/yyyy','yyyy-MM-dd'].map((format) => <option key={format}>{format}</option>)}</select></label>
         </div>
-        <div className="mt-4 flex flex-wrap gap-4">{Object.entries(settings.notificationPreferences).map(([kind, enabled]) => <label key={kind} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(event) => changeSettings({ ...settings, notificationPreferences: { ...settings.notificationPreferences, [kind]: event.target.checked } })}/>{{ budget: 'Ngân sách', goal: 'Mục tiêu tiết kiệm', debt: 'Khoản nợ', transaction: 'Giao dịch', recurring: 'Giao dịch định kỳ', system: 'Hệ thống', wallet: 'Số dư ví thấp', anomaly: 'Chi tiêu bất thường', weekly: 'Cảnh báo & tổng kết tuần', daily: 'Nhắc ghi chi tiêu hằng ngày (tùy chọn)' }[kind] || kind}</label>)}</div>
+        <div className="mt-4 flex flex-wrap gap-4">{Object.entries(settings.notificationPreferences).map(([kind, enabled]) => <label key={kind} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(event) => changeSettings({ ...settings, notificationPreferences: { ...settings.notificationPreferences, [kind]: event.target.checked } })}/>{{ budget: 'Ngân sách', goal: 'Mục tiêu tiết kiệm', debt: 'Khoản nợ', transaction: 'Giao dịch', recurring: 'Giao dịch định kỳ', system: 'Hệ thống', wallet: 'Số dư ví thấp', anomaly: 'Chi tiêu bất thường', weekly: 'Cảnh báo & tổng kết tuần', monthlyReport: 'Báo cáo cuối tháng', daily: 'Nhắc ghi chi tiêu hằng ngày (tùy chọn)' }[kind] || kind}</label>)}</div>
         <button disabled={savingSettings} onClick={saveSettings} className="btn-primary mt-5 disabled:opacity-60">{savingSettings ? "Đang lưu…" : "Lưu cài đặt"}</button>
       </section>
 

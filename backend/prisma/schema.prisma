@@ -88,6 +88,11 @@ enum DebtStatus {
 }
 
 model User {
+  reconciliations       WalletReconciliation[]
+  monthlySummaries      MonthlySummary[]
+  investments           InvestmentHolding[]
+  longTermPlans         LongTermPlan[]
+  dashboardPreference   DashboardPreference?
   categoryRules         CategoryRule[]
   syncedDrafts          SyncedDraft[]
   templates             TransactionTemplate[]
@@ -136,6 +141,7 @@ model User {
 }
 
 model Wallet {
+  reconciliations   WalletReconciliation[]
   id                String                 @id @default(cuid())
   userId            String
   name              String
@@ -177,6 +183,7 @@ model Category {
 }
 
 model Transaction {
+  labels       TransactionLabel[]
   parts        TransactionPart[]
   edits        TransactionEdit[]
   installmentPayment InstallmentPeriod?
@@ -861,4 +868,82 @@ model SyncedDraft {
   createdAt     DateTime @default(now())
 
   @@unique([userId, draftId])
+}
+
+// Part 4: labels are scoped by the owning transaction. Reconciliations record
+// immutable observations, never modify balances or post financial transactions.
+model TransactionLabel {
+  transactionId String
+  name          String      @db.VarChar(40)
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@id([transactionId, name])
+  @@index([name])
+}
+
+model WalletReconciliation {
+  id              String   @id @default(cuid())
+  userId          String
+  walletId        String?
+  walletName      String   @db.VarChar(100)
+  currency        String   @db.VarChar(3)
+  recordedBalance Decimal  @db.Decimal(15, 2)
+  actualBalance   Decimal  @db.Decimal(15, 2)
+  note            String?  @db.VarChar(300)
+  createdAt       DateTime @default(now())
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet          Wallet?  @relation(fields: [walletId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([walletId])
+}
+
+model MonthlySummary {
+  id          String   @id @default(cuid())
+  userId      String
+  month       String   @db.VarChar(7)
+  summary     Json
+  generatedAt DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, month])
+}
+
+model DashboardPreference {
+  userId    String   @id
+  layout    Json
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model InvestmentHolding {
+  id           String   @id @default(cuid())
+  userId       String
+  name         String   @db.VarChar(100)
+  kind         String   @db.VarChar(20)
+  costBasis    Decimal  @db.Decimal(15, 2)
+  currentValue Decimal  @db.Decimal(15, 2)
+  note         String?  @db.VarChar(300)
+  valuedAt     DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+}
+
+model LongTermPlan {
+  id                  String   @id @default(cuid())
+  userId              String
+  name                String   @db.VarChar(100)
+  targetAmount        Decimal  @db.Decimal(15, 2)
+  savedAmount         Decimal  @db.Decimal(15, 2)
+  monthlyContribution Decimal  @db.Decimal(15, 2)
+  targetMonth         String   @db.VarChar(7)
+  note                String?  @db.VarChar(300)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, targetMonth])
 }

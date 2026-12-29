@@ -366,3 +366,7 @@ Các đường dẫn dưới đây dùng tiền tố `/api`. Chỉ `GET /site` l
 Giá trị `audience` hỗ trợ `all`, `user`, `support`, `operator`, `admin`, `verified`, `unverified` và `active7`. Hộp thư `assigned` và `unassigned` chỉ liệt kê yêu cầu chưa đóng. Hộp thư `team` gồm các yêu cầu nhân viên có thể xử lý. Quản trị viên xem tất cả.
 
 API nghiệp vụ tạm tắt trả 403 với `FEATURE_DISABLED`. Khi bảo trì, API nghiệp vụ của tài khoản ngoài nhóm quản trị trả 503 với `MAINTENANCE`, thông báo và thời điểm mở lại nếu có.
+
+## Phần 4: tài chính nâng cao
+
+Xem [danh sách endpoint, dữ liệu và quy tắc tính toán](web-part-four.md#api).

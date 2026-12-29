@@ -33,7 +33,7 @@ router.post('/:id/restore', async (req, res, next) => {
       const record = await tx.deletedTransaction.findFirst({ where });
       if (!record || !(await tx.deletedTransaction.deleteMany({ where })).count) return false;
       const { walletId, amount, type, categoryId, recurringId, merchant, note, date,
-        receiptId, runId, aiClassified, createdAt, parts = [], edits = [] } = record.snapshot;
+        receiptId, runId, aiClassified, createdAt, parts = [], edits = [], labels = [] } = record.snapshot;
       const { userId, id } = record;
       const wallet = await tx.wallet.updateMany({
         where: { id: walletId, userId, ...(type === 'expense' && { balance: { gte: amount } }) },
@@ -50,6 +50,7 @@ router.post('/:id/restore', async (req, res, next) => {
         ...(parts.length && { parts: { create: parts.map(p => ({
           amount: p.amount, categoryId: valid.has(p.categoryId) ? p.categoryId : null
         })) } }),
+        ...(labels.length && { labels: { create: labels.map(({ name }) => ({ name })) } }),
         ...(edits.length && { edits: { create: edits.map(({ before, after, createdAt }) => ({ before, after, createdAt })) } }),
         id, userId, walletId, amount, type, date, note, merchant, createdAt, aiClassified,
         categoryId: category?.id || null, recurringId: recurring?.id || null

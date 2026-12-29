@@ -1,3 +1,4 @@
+import { runMonthlySummaries } from './services/finance-part-four.js';
 import { runAdvancedJobs } from './services/advanced.js';
 import app from './app.js';
 import { prisma } from './config/prisma.js';
@@ -21,8 +22,11 @@ const server = app.listen(port, () => {
 });
 const scheduleAdvanced = () => runAdvancedJobs().catch(error => console.error('Advanced job failed', error.code));
 scheduleAdvanced();
+const scheduleReports = () => runMonthlySummaries().catch(error => console.warn('Monthly reports job failed', error.code || error.name));
+scheduleReports();
 const scheduler = setInterval(async () => {
   scheduleAdvanced();
+  scheduleReports();
   try {
     await prisma.deletedTransaction.deleteMany({ where: { expiresAt: { lte: new Date() } } });
     const recurringRuns = await runDueRecurringTransactions();
